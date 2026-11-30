@@ -111,16 +111,10 @@ also included. See <<_recent_changes>> for details.
 
 == RESUMING INTERRUPTED DOWNLOADS
 
-If a download of an object is interrupted, the partial data is kept as
-`<oid>.part` in the `.git/lfs/incomplete/` directory. A later fetch of
-that object resumes from the number of bytes already present, provided
-that the server supports HTTP range requests. If the server rejects the
-resume, or if the partial file holds more data than the expected object
-size, the download starts over from the beginning.
-
-When the download completes, the object is moved to its final location
-in the local object store. A partially downloaded `.part` file is only
-kept while the object is still incomplete.
+If an object's download is interrupted, the partial data may be
+retained and used to reduce the size of subsequent fetches, if the
+server and protocol in use support requests for specific portions
+of an object (such as with HTTP range requests).
 
 == RECENT CHANGES
 
