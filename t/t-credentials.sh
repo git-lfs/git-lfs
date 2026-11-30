@@ -890,3 +890,34 @@ begin_test "credentials from remote.origin.url"
   git lfs fsck
 )
 end_test
+
+begin_test "credentials with username but no password in lfs.url"
+(
+  set -e
+
+  reponame="requirecreds-lfsurl-username"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git config credential.useHttpPath true
+  printf ":requirecreds:pass" > "$CREDSDIR/127.0.0.1--$reponame"
+
+  git lfs track "*.dat"
+  echo "push c" > c.dat
+  git add .gitattributes c.dat
+  git commit -m "add c.dat"
+
+  gitserverhost=$(echo "$GITSERVER" | cut -d'/' -f3)
+  git config lfs.url "http://requirecreds@$gitserverhost/$reponame.git/info/lfs"
+  git lfs env
+  GIT_TRACE=1 git lfs push origin main 2>&1 | tee push.log
+  # The first request must not send credentials derived from the username
+  # in the URL, so the server asks for them with a 401 response rather
+  # than rejecting an empty password with a 403 response.
+  grep "HTTP: 401" push.log
+  grep "HTTP: 403" push.log && exit 1
+  [ 1 -eq "$(grep -c "creds: git credential fill" push.log)" ]
+  [ 1 -eq "$(grep -c "creds: git credential approve" push.log)" ]
+  grep "Uploading LFS objects: 100% (1/1), 7 B" push.log
+)
+end_test
