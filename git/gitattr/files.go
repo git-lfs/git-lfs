@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -111,6 +112,13 @@ func GetSystemAttributeFilePath(osEnv Environment) (string, error) {
 			return "", errors.New(tr.Tr.Get("failed to find `git var GIT_ATTR_SYSTEM`: %v", err))
 		}
 		out, err := cmd.Output()
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			// "git var" exits with code 1 when the variable has no
+			// value, which is the case when the system gitattributes
+			// file is disabled, such as with GIT_ATTR_NOSYSTEM.
+			return "", nil
+		}
 		if err != nil {
 			return "", errors.New(tr.Tr.Get("failed to call `git var GIT_ATTR_SYSTEM`: %v", err))
 		}

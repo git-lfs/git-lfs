@@ -651,6 +651,26 @@ begin_test "track (system gitattributes)"
 )
 end_test
 
+begin_test "track (system gitattributes disabled)"
+(
+  set -e
+
+  # Only test with Git version 2.42.0 or later, as we only run the
+  # "git var GIT_ATTR_SYSTEM" command with those versions.
+  ensure_git_version_isnt "$VERSION_LOWER" "2.42.0"
+
+  reponame="track-system-gitattributes-disabled"
+  git init "$reponame"
+  cd "$reponame"
+
+  echo "*.dat filter=lfs diff=lfs merge=lfs -text" > .gitattributes
+
+  GIT_ATTR_NOSYSTEM=1 git lfs track 2>&1 | tee track.log
+  [ 0 -eq "${PIPESTATUS[0]}" ]
+  grep -F "*.dat (.gitattributes)" track.log
+)
+end_test
+
 begin_test "track: escaped pattern in .gitattributes"
 (
   set -e
