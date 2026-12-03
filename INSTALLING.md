@@ -2,6 +2,12 @@
 
 [packagecloud](https://packagecloud.io) hosts [`git-lfs` packages](https://packagecloud.io/github/git-lfs) for popular Linux distributions with apt/deb and yum/rpm based package-managers.  Installing from packagecloud is reasonably straightforward and involves two steps:
 
+## openSUSE
+
+The `git-lfs` package is included in the openSUSE repositories, so packagecloud is not required:
+
+`sudo zypper install git-lfs`
+
 ## 1. Adding the packagecloud repository
 
 packagecloud provides scripts to automate the process of configuring the package repository on your system, importing signing-keys etc.  These scripts must be run sudo root, and you should review them first.  The scripts are:
