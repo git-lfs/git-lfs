@@ -1,9 +1,13 @@
 package lfs
 
 import (
+	"bytes"
+	"fmt"
 	"io"
 	"path"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/git-lfs/git-lfs/v3/config"
 	"github.com/git-lfs/git-lfs/v3/errors"
@@ -43,6 +47,9 @@ func runScanLFSFiles(cb GitScannerFoundPointer, ref string, filter *filepathfilt
 	var treeShas *TreeBlobChannelWrapper
 	var err error
 	if git.IsGitVersionAtLeast("2.42.0") {
+		if filter != nil && (len(filter.Include()) != 0 || len(filter.Exclude()) != 0) && hasPromisorRemote(gitEnv) {
+			return scanFilteredLFSIndex(cb, filter)
+		}
 		treeShas, err = lsFilesBlobs(func(t *git.TreeBlob) bool {
 			return t != nil && t.Size < BlobSizeCutoff && filter.Allows(t.Filename)
 		})
@@ -70,6 +77,117 @@ func runScanLFSFiles(cb GitScannerFoundPointer, ref string, filter *filepathfilt
 		cb(nil, err)
 	}
 	return nil
+}
+
+// Git recognizes both modern remote configuration and the original
+// extensions.partialClone repository format.
+func hasPromisorRemote(env config.Environment) bool {
+	if remote, _ := env.Get("extensions.partialclone"); remote != "" {
+		return true
+	}
+	for key, values := range env.All() {
+		if !strings.HasPrefix(key, "remote.") {
+			continue
+		}
+		if strings.HasSuffix(key, ".partialclonefilter") {
+			return true
+		}
+		if strings.HasSuffix(key, ".promisor") {
+			for _, value := range values {
+				if config.Bool(value, true) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Git computes %(objectsize) by looking up the object, even when a caller
+// will discard the path. In a partial clone that lookup can fetch a pack.
+func scanFilteredLFSIndex(cb GitScannerFoundPointer, filter *filepathfilter.Filter) (err error) {
+	cmd, err := git.CatFileBatchCommands()
+	if err != nil {
+		return err
+	}
+	diagnostics := make(chan []byte, 1)
+	go func() {
+		stderr, _ := io.ReadAll(io.LimitReader(cmd.Stderr, 8192))
+		_, _ = io.Copy(io.Discard, cmd.Stderr)
+		diagnostics <- stderr
+	}()
+	defer func() {
+		cmd.Stdin.Close()
+		stderr := <-diagnostics
+		if waitErr := cmd.Wait(); waitErr != nil {
+			if err == nil {
+				err = waitErr
+			}
+			err = fmt.Errorf("git cat-file: %w: %s", err, strings.TrimSpace(string(stderr)))
+		}
+	}()
+
+	blobs, err := lsBlobs(git.LsFilesLFSWithoutSizes, func(b *git.TreeBlob) bool {
+		return b != nil && filter.Allows(b.Filename)
+	})
+	if err != nil {
+		return err
+	}
+	for b := range blobs.Results {
+		if err != nil {
+			continue // Let the index reader finish and close its pipe.
+		}
+		var p *Pointer
+		p, err = readFilteredLFSPointer(cmd, b.Oid)
+		if err != nil {
+			err = fmt.Errorf("reading Git blob %s: %w", b.Oid, err)
+			cmd.Process.Kill() // The reader may still be writing a response.
+		} else if p != nil {
+			cb(&WrappedPointer{Name: b.Filename, Sha1: b.Oid, Pointer: p}, nil)
+		}
+	}
+	if indexErr := blobs.Wait(); err == nil {
+		err = indexErr
+	}
+	return err
+}
+
+func readFilteredLFSPointer(cmd *subprocess.BufferedCmd, oid string) (*Pointer, error) {
+	if _, err := fmt.Fprintln(cmd.Stdin, "info", oid); err != nil {
+		return nil, err
+	}
+	header, err := cmd.Stdout.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	sizeText, blob := strings.CutPrefix(strings.TrimSuffix(header, "\n"), "blob ")
+	size, err := strconv.Atoi(sizeText)
+	if !blob || err != nil || size < 0 {
+		return nil, fmt.Errorf("unexpected cat-file response for %s: %q", oid, header)
+	}
+	if size >= BlobSizeCutoff {
+		return nil, nil
+	}
+
+	if _, err := fmt.Fprintln(cmd.Stdin, "contents", oid); err != nil {
+		return nil, err
+	}
+	contentHeader, err := cmd.Stdout.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	if contentHeader != header {
+		return nil, fmt.Errorf("unexpected size for %s: %q", oid, contentHeader)
+	}
+	data := make([]byte, size+1)
+	if _, err := io.ReadFull(cmd.Stdout, data); err != nil {
+		return nil, err
+	}
+	if data[size] != '\n' {
+		return nil, fmt.Errorf("missing cat-file delimiter for %s", oid)
+	}
+	p, _ := DecodePointer(bytes.NewReader(data[:size]))
+	return p, nil
 }
 
 // catFileBatchTree() uses an ObjectDatabase from the
@@ -156,7 +274,8 @@ func lsBlobs(backend func() (*subprocess.BufferedCmd, error), predicate func(*gi
 			}
 		}
 
-		stderr, _ := io.ReadAll(cmd.Stderr)
+		stderr, _ := io.ReadAll(io.LimitReader(cmd.Stderr, 8192))
+		_, _ = io.Copy(io.Discard, cmd.Stderr)
 		err := cmd.Wait()
 		if err != nil {
 			errchan <- errors.New(tr.Tr.Get("error in `git ls-tree`: %v %v", err, string(stderr)))

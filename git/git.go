@@ -325,6 +325,21 @@ func LsTree(ref string) (*subprocess.BufferedCmd, error) {
 }
 
 func LsFilesLFS() (*subprocess.BufferedCmd, error) {
+	return lsFilesLFS("%(objectsize)")
+}
+
+// LsFilesLFSWithoutSizes leaves the size unknown so enumerating the index
+// does not fetch promised objects before a path filter has selected them.
+func LsFilesLFSWithoutSizes() (*subprocess.BufferedCmd, error) {
+	return lsFilesLFS("-1")
+}
+
+func CatFileBatchCommands() (*subprocess.BufferedCmd, error) {
+	// Older Git requires objecttype in the format to serve contents.
+	return gitNoLFSBuffered("cat-file", "--batch-command=%(objecttype) %(objectsize)")
+}
+
+func lsFilesLFS(sizeFormat string) (*subprocess.BufferedCmd, error) {
 	// This requires Git 2.42.0 for `--format` with `objecttype`.
 	return gitNoLFSBuffered(
 		"ls-files",
@@ -333,7 +348,7 @@ func LsFilesLFS() (*subprocess.BufferedCmd, error) {
 		"--full-name",
 		"--sparse",
 		"-z",
-		"--format=%(objectmode) %(objecttype) %(objectname) %(objectsize)\t%(path)",
+		"--format=%(objectmode) %(objecttype) %(objectname) "+sizeFormat+"\t%(path)",
 		":(top,attr:filter=lfs)",
 	)
 }
