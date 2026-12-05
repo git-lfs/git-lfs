@@ -92,16 +92,14 @@ func TestRevListArgs(t *testing.T) {
 		"scan include to remote, no skipped refs": {
 			Include: []string{s1}, Opt: &ScanRefsOptions{
 				Mode:        ScanRangeToRemoteMode,
-				Remote:      "origin",
 				SkippedRefs: []string{},
 			},
 			ExpectedStdin: s1,
-			ExpectedArgs:  []string{"rev-list", "--objects", "--ignore-missing", "--not", "--remotes=origin", "--stdin", "--"},
+			ExpectedArgs:  []string{"rev-list", "--objects", "--ignore-missing", "--stdin", "--"},
 		},
 		"scan include to remote, skipped refs": {
 			Include: []string{s1}, Exclude: []string{s2}, Opt: &ScanRefsOptions{
 				Mode:        ScanRangeToRemoteMode,
-				Remote:      "origin",
 				SkippedRefs: []string{"a", "b", "c"},
 			},
 			ExpectedArgs:  []string{"rev-list", "--objects", "--ignore-missing", "--stdin", "--"},

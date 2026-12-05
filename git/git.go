@@ -1398,7 +1398,7 @@ func RemoteRefs(remoteName string, withTags bool) ([]*Ref, error) {
 	if withTags {
 		args = append(args, "--tags")
 	}
-	args = append(args, remoteName)
+	args = append(args, "--", remoteName)
 
 	cmd, err := gitNoLFS(args...)
 	if err != nil {

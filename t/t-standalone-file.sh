@@ -556,3 +556,35 @@ begin_test "standalone-file error"
   grep 'not.*a git repository' pusherror.log
 )
 end_test
+
+begin_test "standalone-file-push-to-retargeted-remote"
+(
+  set -e
+
+  # Both named remotes have a tracking branch from the old receiver. One
+  # changes its URL, the other keeps the old fetch URL and sets a push URL.
+  original="$(pwd)/retarget-original.git"
+  git init --bare "$original"
+  git init retarget-source
+  cd retarget-source
+  git lfs install --local
+  git lfs track "*.dat"
+  printf 'historical payload\n' > proof.dat
+  git add .gitattributes proof.dat
+  git commit -m "Track payload"
+
+  for mode in url pushurl; do
+    receiver="$(pwd)/../retarget-$mode.git"
+    git init --bare "$receiver"
+    git remote add "$mode" "$original"
+    git push "$mode" HEAD:refs/heads/main
+    git fetch "$mode"
+    git rev-parse --verify "refs/remotes/$mode/main"
+    git config "remote.$mode.$mode" "$receiver"
+    git push "$mode" HEAD:refs/heads/topic
+    git clone --branch topic "$receiver" "../retarget-reader-$mode"
+    git -C "../retarget-reader-$mode" lfs pull origin
+    cmp proof.dat "../retarget-reader-$mode/proof.dat"
+  done
+)
+end_test

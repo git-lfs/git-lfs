@@ -182,7 +182,6 @@ func revListShas(scanner *GitScanner, include, exclude []string) (*StringChannel
 		Mode:             git.ScanningMode(scanner.mode),
 		SkipDeletedBlobs: scanner.skipDeletedBlobs,
 		CommitsOnly:      scanner.commitsOnly,
-		Remote:           scanner.remote,
 		SkippedRefs:      scanner.skippedRefs,
 		Names:            nameMap.names,
 		Mutex:            nameMap.mutex,
