@@ -1462,3 +1462,40 @@ begin_test "pull: pointer extension"
   assert_local_object "$inverted_contents_oid" 3
 )
 end_test
+
+begin_test "filtered pull leaves unrelated promised pointer blobs on the remote"
+(
+  set -e
+  ensure_git_version_isnt "$VERSION_LOWER" "2.42.0"
+
+  reponame="pull-sparse-full-index"
+  setup_remote_repo "$reponame"
+  git config uploadpack.allowFilter true
+  clone_repo "$reponame" "$reponame"
+  git lfs track "*.dat"
+  mkdir selected unrelated
+  printf "%s" wanted >selected/file.dat
+  printf "%s" other >unrelated/file.dat
+  git add .
+  git commit -m "add distinct pointers"
+  other_blob="$(git rev-parse HEAD:unrelated/file.dat)"
+  git push origin main
+
+  cd ..
+  git clone --filter=blob:none --no-checkout "$GITSERVER/$reponame" "$reponame-partial"
+  cd "$reponame-partial"
+  GIT_LFS_SKIP_SMUDGE=1 git sparse-checkout set --cone --no-sparse-index selected
+  GIT_LFS_SKIP_SMUDGE=1 git checkout main
+  grep -F "oid sha256:$(calc_oid wanted)" selected/file.dat
+  refute_local_object "$(calc_oid wanted)"
+  git rev-list --objects --missing=print HEAD >objects-before
+  grep -Fx "?$other_blob" objects-before
+
+  git lfs pull --include=selected --exclude=""
+  [ "$(cat selected/file.dat)" = wanted ]
+  assert_local_object "$(calc_oid wanted)" 6
+  refute_local_object "$(calc_oid other)"
+  git rev-list --objects --missing=print HEAD >objects-after
+  grep -Fx "?$other_blob" objects-after
+)
+end_test
