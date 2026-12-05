@@ -1340,3 +1340,28 @@ begin_test "pre-push with local path"
   git lfs fsck
 )
 end_test
+
+begin_test "pre-push reads historical blobs fetched during a partial clone scan"
+(
+  set -e
+  ensure_git_version_isnt "$VERSION_LOWER" "2.19.0"
+  mkdir pre-push-promisor
+  cd pre-push-promisor
+  git init seed
+  echo historical > seed/old
+  git -C seed add old
+  git -C seed commit -m historical
+  oid=$(git -C seed rev-parse HEAD:old)
+  git -C seed rm old
+  git -C seed commit -m remove
+  git -C seed config uploadpack.allowFilter true
+  git clone --no-local --filter=blob:none seed sender
+  git -C sender rev-list --objects --missing=print HEAD | grep -Fx "?$oid"
+
+  git init --bare receiver.git
+  git -C sender remote add receiver ../receiver.git
+  git -C sender lfs install --local
+  git -C sender push receiver HEAD:refs/heads/review
+  git -C receiver.git cat-file blob "$oid" | grep -Fx historical
+)
+end_test

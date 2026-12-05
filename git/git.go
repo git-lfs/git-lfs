@@ -233,6 +233,11 @@ func CatFile() (*subprocess.BufferedCmd, error) {
 	return gitNoLFSBuffered("cat-file", "--batch-check")
 }
 
+// CatFileContents starts a batch reader for blobs selected by CatFile.
+func CatFileContents() (*subprocess.BufferedCmd, error) {
+	return gitNoLFSBufferedStdout("cat-file", "--batch=%(objectsize)")
+}
+
 func Var(name string) (*subprocess.Cmd, error) {
 	return gitNoLFS("var", name)
 }

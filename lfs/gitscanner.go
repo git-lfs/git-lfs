@@ -87,7 +87,7 @@ func (s *GitScanner) ScanMultiRangeToRemote(include string, exclude []string, cb
 	s.mode = ScanRangeToRemoteMode
 
 	start := time.Now()
-	err = scanRefsToChanSingleIncludeMultiExclude(s, callback, include, exclude, s.cfg.GitEnv(), s.cfg.OSEnv())
+	err = scanRefsToChanSingleIncludeMultiExclude(s, callback, include, exclude)
 	tracerx.PerformanceSince("ScanMultiRangeToRemote", start)
 
 	return err
@@ -103,7 +103,7 @@ func (s *GitScanner) ScanRefs(include, exclude []string, cb GitScannerFoundPoint
 	}
 
 	start := time.Now()
-	err = scanRefsToChan(s, callback, include, exclude, s.cfg.GitEnv(), s.cfg.OSEnv())
+	err = scanRefsToChan(s, callback, include, exclude)
 	tracerx.PerformanceSince("ScanRefs", start)
 
 	return err
@@ -119,7 +119,7 @@ func (s *GitScanner) ScanRefRange(include, exclude string, cb GitScannerFoundPoi
 	}
 
 	start := time.Now()
-	err = scanRefsToChanSingleIncludeExclude(s, callback, include, exclude, s.cfg.GitEnv(), s.cfg.OSEnv())
+	err = scanRefsToChanSingleIncludeExclude(s, callback, include, exclude)
 	tracerx.PerformanceSince("ScanRefRange", start)
 
 	return err
@@ -161,7 +161,7 @@ func (s *GitScanner) ScanRef(ref string, cb GitScannerFoundPointer) error {
 	s.skipDeletedBlobs = true
 
 	start := time.Now()
-	err = scanRefsToChanSingleIncludeExclude(s, callback, ref, "", s.cfg.GitEnv(), s.cfg.OSEnv())
+	err = scanRefsToChanSingleIncludeExclude(s, callback, ref, "")
 	tracerx.PerformanceSince("ScanRef", start)
 
 	return err
@@ -197,7 +197,7 @@ func (s *GitScanner) ScanAll(cb GitScannerFoundPointer) error {
 	s.mode = ScanAllMode
 
 	start := time.Now()
-	err = scanRefsToChanSingleIncludeExclude(s, callback, "", "", s.cfg.GitEnv(), s.cfg.OSEnv())
+	err = scanRefsToChanSingleIncludeExclude(s, callback, "", "")
 	tracerx.PerformanceSince("ScanAll", start)
 
 	return err
@@ -289,7 +289,7 @@ func (s *GitScanner) ScanIndex(ref string, workingDir string, cb GitScannerFound
 	}
 
 	start := time.Now()
-	err = scanIndex(callback, ref, workingDir, s.Filter, s.cfg.GitEnv(), s.cfg.OSEnv())
+	err = scanIndex(callback, ref, workingDir, s.Filter)
 	tracerx.PerformanceSince("ScanIndex", start)
 
 	return err
