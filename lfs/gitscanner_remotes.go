@@ -13,11 +13,7 @@ func calcSkippedRefs(remote string) []string {
 	if err != nil || len(cached) == 0 {
 		return nil
 	}
-	urls, err := git.RemoteURLs(true)
-	if err != nil || len(urls[remote]) != 1 {
-		return nil
-	}
-	actual, err := git.RemoteRefs(urls[remote][0], false)
+	actual, err := git.PushRemoteRefs(remote)
 	if err != nil {
 		return nil
 	}

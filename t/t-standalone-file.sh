@@ -588,3 +588,29 @@ begin_test "standalone-file-push-to-retargeted-remote"
   done
 )
 end_test
+
+begin_test "standalone-file-already-uploaded-with-spaces"
+(
+  set -e
+
+  receiver="$(pwd)/receiver with spaces.git"
+  git init --bare "$receiver"
+  git init space-source
+  cd space-source
+  git lfs install --local
+  git lfs track "*.dat"
+  echo "already uploaded" > proof.dat
+  git add .gitattributes proof.dat
+  git commit -m "Track payload"
+  git remote add backup "$receiver"
+  git push backup HEAD:refs/heads/main
+  git fetch backup
+  git rev-parse --verify refs/remotes/backup/main
+  rm -rf .git/lfs/objects
+
+  git push backup HEAD:refs/heads/topic
+  git clone --branch topic "$receiver" ../space-reader
+  git -C ../space-reader lfs pull origin
+  cmp proof.dat ../space-reader/proof.dat
+)
+end_test

@@ -1393,23 +1393,51 @@ func Fetch(remotes ...string) error {
 // RemoteRefs returns a list of branches and, optionally, tags for a remote
 // by actually accessing the remote via git ls-remote.
 func RemoteRefs(remoteName string, withTags bool) ([]*Ref, error) {
+	return remoteRefs(remoteName, remoteName, withTags)
+}
+
+// PushRemoteRefs lists branches at the push endpoint of a named remote.
+func PushRemoteRefs(remoteName string) ([]*Ref, error) {
+	cmd, err := gitNoLFS("remote", "get-url", "--push", "--all", "--", remoteName)
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	url := strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r")
+	if url == "" || strings.ContainsAny(url, "\r\n") {
+		return nil, errors.New(tr.Tr.Get("expected one push URL for %q", remoteName))
+	}
+	return remoteRefs(url, remoteName, false)
+}
+
+func remoteRefs(destination, displayName string, withTags bool) ([]*Ref, error) {
 	var ret []*Ref
 	args := []string{"ls-remote", "--heads", "-q"}
 	if withTags {
 		args = append(args, "--tags")
 	}
-	args = append(args, "--", remoteName)
+	args = append(args, "--", destination)
 
 	cmd, err := gitNoLFS(args...)
 	if err != nil {
 		return nil, errors.New(tr.Tr.Get("failed to find `git ls-remote`: %v", err))
 	}
 
+	// A configured URL can carry credentials. Trace the named remote instead.
+	if destination != displayName {
+		cmd.TraceArgs = append([]string(nil), cmd.Args...)
+		cmd.TraceArgs[len(cmd.TraceArgs)-1] = displayName
+	}
 	outp, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, errors.New(tr.Tr.Get("failed to call `git ls-remote`: %v", err))
 	}
-	cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
 	scanner := bufio.NewScanner(outp)
 
 	for scanner.Scan() {
