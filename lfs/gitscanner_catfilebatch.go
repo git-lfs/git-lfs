@@ -5,65 +5,75 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 
 	"github.com/git-lfs/git-lfs/v3/config"
 	"github.com/git-lfs/git-lfs/v3/errors"
 	"github.com/git-lfs/git-lfs/v3/git"
+	"github.com/git-lfs/git-lfs/v3/subprocess"
 	"github.com/git-lfs/git-lfs/v3/tr"
 )
 
-// runCatFileBatch() uses an ObjectDatabase from the
-// github.com/git-lfs/gitobj/v2 package to get the contents of Git
-// blob objects, given their SHA1s, similar to the behaviour of
-// 'git cat-file --batch'.
-// Git blob SHA1s are read from the revs channel and fed to an
-// ObjectScanner which looks them up in the ObjectDatabase.
-// The contents will be decoded as Git LFS pointers and any valid pointers
-// will be sent to pointerCh.
-// If a Git blob is not an LFS pointer, check the lockableSet to see
-// if that blob is for a locked file.  Any errors are sent to errCh.
-func runCatFileBatch(pointerCh chan *WrappedPointer, lockableCh chan string, lockableSet *lockableNameSet, revs *StringChannelWrapper, errCh chan error, gitEnv, osEnv config.Environment) error {
-	scanner, err := NewPointerScanner(gitEnv, osEnv)
+// runCatFileBatch reads blobs already selected by the size check. Native Git
+// can read promisor packs added while this scan is in progress.
+func runCatFileBatch(pointerCh chan *WrappedPointer, lockableCh chan string, lockableSet *lockableNameSet, revs *StringChannelWrapper, errCh chan error) error {
+	cmd, err := git.CatFileContents()
 	if err != nil {
 		return err
 	}
-
 	go func() {
-		canScan := true
-		for r := range revs.Results {
-			canScan = scanner.Scan(r)
-
-			if err := scanner.Err(); err != nil {
-				errCh <- err
-			} else if p := scanner.Pointer(); p != nil {
-				pointerCh <- p
-			} else if b := scanner.BlobSHA(); git.HasValidObjectIDLength(b) {
-				if name, ok := lockableSet.Check(b); ok {
-					lockableCh <- name
-				}
+		defer close(pointerCh)
+		defer close(lockableCh)
+		defer close(errCh)
+		var scanErr error
+		for oid := range revs.Results {
+			if scanErr != nil {
+				continue // Drain the upstream producer before waiting for it.
 			}
-
-			if !canScan {
-				break
-			}
-		}
-
-		if canScan {
-			if err := revs.Wait(); err != nil {
-				errCh <- err
+			var p *Pointer
+			p, scanErr = readSmallPointer(cmd, oid)
+			if scanErr != nil {
+				errCh <- scanErr
+				cmd.Process.Kill() // The child may still be writing an invalid response.
+			} else if p != nil {
+				pointerCh <- &WrappedPointer{Sha1: oid, Pointer: p}
+			} else if name, ok := lockableSet.Check(oid); ok {
+				lockableCh <- name
 			}
 		}
-
-		if err := scanner.Close(); err != nil {
+		cmd.Stdin.Close()
+		if err := cmd.Wait(); err != nil {
 			errCh <- err
 		}
-
-		close(pointerCh)
-		close(errCh)
-		close(lockableCh)
+		if err := revs.Wait(); err != nil {
+			errCh <- err
+		}
 	}()
-
 	return nil
+}
+
+func readSmallPointer(cmd *subprocess.BufferedCmd, oid string) (*Pointer, error) {
+	if _, err := io.WriteString(cmd.Stdin, oid+"\n"); err != nil {
+		return nil, err
+	}
+	header, err := cmd.Stdout.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+	size, err := strconv.Atoi(strings.TrimSuffix(header, "\n"))
+	if err != nil || size < 0 || size >= BlobSizeCutoff {
+		return nil, fmt.Errorf("unexpected cat-file response for %s: %q", oid, header)
+	}
+	data := make([]byte, size+1) // Git terminates the raw blob with a newline.
+	if _, err := io.ReadFull(cmd.Stdout, data); err != nil {
+		return nil, err
+	}
+	if data[size] != '\n' {
+		return nil, fmt.Errorf("missing cat-file delimiter for %s", oid)
+	}
+	p, _ := DecodePointer(bytes.NewReader(data[:size]))
+	return p, nil
 }
 
 type PointerScanner struct {
