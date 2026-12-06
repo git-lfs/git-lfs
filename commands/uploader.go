@@ -84,7 +84,7 @@ type uploadContext struct {
 
 	// filename => oid
 	missing   map[string]string
-	corrupt   map[string]string
+	corrupt   map[string]*tq.MalformedObjectError
 	otherErrs []error
 }
 
@@ -100,7 +100,7 @@ func newUploadContext(dryRun bool) *uploadContext {
 		lockVerifier: newLockVerifier(manifest),
 		allowMissing: cfg.Git.Bool("lfs.allowincompletepush", false),
 		missing:      make(map[string]string),
-		corrupt:      make(map[string]string),
+		corrupt:      make(map[string]*tq.MalformedObjectError),
 		otherErrs:    make([]error, 0),
 	}
 
@@ -251,7 +251,7 @@ func (c *uploadContext) CollectErrors(tqueue *tq.TransferQueue) {
 			if malformed.Missing() {
 				c.missing[malformed.Name] = malformed.Oid
 			} else if malformed.Corrupt() {
-				c.corrupt[malformed.Name] = malformed.Oid
+				c.corrupt[malformed.Name] = malformed
 			}
 		} else {
 			c.otherErrs = append(c.otherErrs, err)
@@ -279,9 +279,14 @@ func (c *uploadContext) ReportErrors() {
 			// TRANSLATORS: Leading spaces should be preserved.
 			Print(tr.Tr.Get("  (missing) %s (%s)", name, oid))
 		}
-		for name, oid := range c.corrupt {
+		for name, object := range c.corrupt {
+			if object.RemoteCorrupt {
+				// TRANSLATORS: Leading spaces should be preserved.
+				Print(tr.Tr.Get("  (corrupt) %s (%s): local object missing, remote copy failed verification", name, object.Oid))
+				continue
+			}
 			// TRANSLATORS: Leading spaces should be preserved.
-			Print(tr.Tr.Get("  (corrupt) %s (%s)", name, oid))
+			Print(tr.Tr.Get("  (corrupt) %s (%s)", name, object.Oid))
 		}
 
 		if !c.allowMissing {

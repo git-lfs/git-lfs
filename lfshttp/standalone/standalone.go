@@ -36,6 +36,7 @@ type inputMessage struct {
 // errorMessage represents an optional error message that may occur in a
 // completion response.
 type errorMessage struct {
+	Code    int    `json:"code,omitempty"`
 	Message string `json:"message"`
 }
 
@@ -211,6 +212,11 @@ func (h *fileHandler) dispatch(msg *inputMessage) (bool, error) {
 		fmt.Fprintln(h.output, "{}")
 	case "upload":
 		h.respond(h.upload(msg.Oid, msg.Size, msg.Path))
+	case "check-upload":
+		response := completeMessage{Event: "complete", Oid: msg.Oid, Error: h.checkUpload(msg.Oid, msg.Size)}
+		if err := json.NewEncoder(h.output).Encode(response); err != nil {
+			return false, err
+		}
 	case "download":
 		h.respond(h.download(msg.Oid, msg.Size))
 	case "terminate":
@@ -219,6 +225,37 @@ func (h *fileHandler) dispatch(msg *inputMessage) (bool, error) {
 		return false, errors.New(tr.Tr.Get("unknown event %q", msg.Event))
 	}
 	return true, nil
+}
+
+var objectIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// When the sender has no copy, the receiver must be able to return the actual content.
+func (h *fileHandler) checkUpload(oid string, size int64) *errorMessage {
+	if !objectIDPattern.MatchString(oid) || size < 0 {
+		return &errorMessage{Message: tr.Tr.Get("invalid LFS object metadata")}
+	}
+	path := h.remoteConfig.Filesystem().ObjectPathname(oid)
+	if path == os.DevNull && size == 0 {
+		// The canonical empty object has no backing file.
+		return nil
+	}
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return &errorMessage{Code: 404, Message: tr.Tr.Get("remote missing object %s", oid)}
+	}
+	if err != nil {
+		return &errorMessage{Message: err.Error()}
+	}
+	if !info.Mode().IsRegular() || info.Size() != size {
+		return &errorMessage{Code: 422, Message: tr.Tr.Get("remote object %s has an invalid type or size", oid)}
+	}
+	if err := tools.VerifyFileHash(oid, path); err != nil {
+		if _, ok := err.(*os.PathError); ok {
+			return &errorMessage{Message: err.Error()}
+		}
+		return &errorMessage{Code: 422, Message: err.Error()}
+	}
+	return nil
 }
 
 // respond sends a response to an upload or download command, using the return
