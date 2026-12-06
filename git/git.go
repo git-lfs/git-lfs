@@ -1396,7 +1396,8 @@ func RemoteRefs(remoteName string, withTags bool) ([]*Ref, error) {
 	return remoteRefs(remoteName, remoteName, withTags)
 }
 
-// PushRemoteRefs lists branches at the push endpoint of a named remote.
+// PushRemoteRefs returns commits advertised by the hook destination, or by
+// every configured push destination when called outside a pre-push hook.
 func PushRemoteRefs(remoteName, hookURL string) ([]*Ref, error) {
 	cmd, err := gitNoLFS("remote", "get-url", "--push", "--all", "--", remoteName)
 	if err != nil {
@@ -1418,7 +1419,31 @@ func PushRemoteRefs(remoteName, hookURL string) ([]*Ref, error) {
 	if hookURL != "" && slices.Contains(urls, hookURL) {
 		return remoteRefs(hookURL, remoteName, false)
 	}
-	return nil, errors.New(tr.Tr.Get("ambiguous push destination for %q", remoteName))
+	if hookURL != "" || urls[0] == "" {
+		return nil, errors.New(tr.Tr.Get("ambiguous push destination for %q", remoteName))
+	}
+
+	// A manual git lfs push has no hook URL. Never omit objects just
+	// because one of the receivers already has the corresponding commit.
+	common, err := remoteRefs(urls[0], remoteName, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, url := range urls[1:] {
+		if len(common) == 0 {
+			break
+		}
+		refs, err := remoteRefs(url, remoteName, false)
+		if err != nil {
+			return nil, err
+		}
+		present := tools.NewStringSet()
+		for _, ref := range refs {
+			present.Add(ref.Sha)
+		}
+		common = slices.DeleteFunc(common, func(ref *Ref) bool { return !present.Contains(ref.Sha) })
+	}
+	return common, nil
 }
 
 func remoteRefs(destination, displayName string, withTags bool) ([]*Ref, error) {

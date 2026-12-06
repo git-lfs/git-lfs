@@ -638,6 +638,7 @@ begin_test "standalone-file-push-to-two-seeded-receivers"
   git remote set-url --add --push backup "$second"
   rm -rf .git/lfs/objects
 
+  git lfs push backup HEAD
   git push backup HEAD:refs/heads/topic
   for receiver in "$first" "$second"; do
     git --git-dir="$receiver" rev-parse --verify refs/heads/topic
