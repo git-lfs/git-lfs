@@ -75,9 +75,6 @@ func (o RevListOrder) Flag() (string, bool) {
 type ScanRefsOptions struct {
 	// Mode is the scan mode to apply, see above.
 	Mode ScanningMode
-	// Remote is the current remote to scan against, if using
-	// ScanRangeToRemoteMode.
-	Remote string
 	// SkipDeletedBlobs specifies whether or not to traverse into commit
 	// ancestry (revealing potentially deleted (unreferenced) blobs, trees,
 	// or commits.
@@ -251,15 +248,9 @@ func revListArgs(include, exclude []string, opt *ScanRefsOptions) (io.Reader, []
 		args = append(args, "--all")
 	case ScanRangeToRemoteMode:
 		args = append(args, "--ignore-missing")
-		if len(opt.SkippedRefs) == 0 {
-			args = append(args, "--not", "--remotes="+opt.Remote)
-			stdin = strings.NewReader(strings.Join(
-				includeExcludeShas(include, exclude), "\n"))
-		} else {
-			stdin = strings.NewReader(strings.Join(
-				append(includeExcludeShas(include, exclude), opt.SkippedRefs...), "\n"),
-			)
-		}
+		stdin = strings.NewReader(strings.Join(
+			append(includeExcludeShas(include, exclude), opt.SkippedRefs...), "\n"),
+		)
 	default:
 		return nil, nil, errors.New(tr.Tr.Get("unknown scan type: %d", opt.Mode))
 	}

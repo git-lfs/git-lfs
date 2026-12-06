@@ -11,6 +11,9 @@ import (
 type Cmd struct {
 	*exec.Cmd
 
+	// TraceArgs overrides the displayed command line when an argument can contain credentials.
+	TraceArgs []string
+
 	pipes []io.Closer
 }
 
@@ -61,8 +64,12 @@ func (c *Cmd) Wait() error {
 }
 
 func (c *Cmd) trace() {
-	if len(c.Args) > 0 {
-		Trace(c.Args[0], c.Args[1:]...)
+	args := c.Args
+	if c.TraceArgs != nil {
+		args = c.TraceArgs
+	}
+	if len(args) > 0 {
+		Trace(args[0], args[1:]...)
 	} else {
 		Trace(c.Path)
 	}

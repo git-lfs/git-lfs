@@ -556,3 +556,140 @@ begin_test "standalone-file error"
   grep 'not.*a git repository' pusherror.log
 )
 end_test
+
+begin_test "standalone-file-push-to-retargeted-remote"
+(
+  set -e
+
+  # Both named remotes have a tracking branch from the old receiver. One
+  # changes its URL, the other keeps the old fetch URL and sets a push URL.
+  original="$(pwd)/retarget-original.git"
+  git init --bare "$original"
+  git init retarget-source
+  cd retarget-source
+  git lfs install --local
+  git lfs track "*.dat"
+  printf 'historical payload\n' > proof.dat
+  git add .gitattributes proof.dat
+  git commit -m "Track payload"
+
+  for mode in url pushurl; do
+    receiver="$(pwd)/../retarget-$mode.git"
+    git init --bare "$receiver"
+    git remote add "$mode" "$original"
+    git push "$mode" HEAD:refs/heads/main
+    git fetch "$mode"
+    git rev-parse --verify "refs/remotes/$mode/main"
+    git config "remote.$mode.$mode" "$receiver"
+    git push "$mode" HEAD:refs/heads/topic
+    git clone --branch topic "$receiver" "../retarget-reader-$mode"
+    git -C "../retarget-reader-$mode" lfs pull origin
+    cmp proof.dat "../retarget-reader-$mode/proof.dat"
+  done
+)
+end_test
+
+begin_test "standalone-file-already-uploaded-with-spaces"
+(
+  set -e
+
+  receiver="$(pwd)/receiver with spaces.git"
+  git init --bare "$receiver"
+  git init space-source
+  cd space-source
+  git lfs install --local
+  git lfs track "*.dat"
+  echo "already uploaded" > proof.dat
+  git add .gitattributes proof.dat
+  git commit -m "Track payload"
+  git remote add backup "$receiver"
+  git push backup HEAD:refs/heads/main
+  git fetch backup
+  git rev-parse --verify refs/remotes/backup/main
+  rm -rf .git/lfs/objects
+
+  git push backup HEAD:refs/heads/topic
+  git clone --branch topic "$receiver" ../space-reader
+  git -C ../space-reader lfs pull origin
+  cmp proof.dat ../space-reader/proof.dat
+)
+end_test
+
+begin_test "standalone-file-push-to-two-seeded-receivers"
+(
+  set -e
+
+  first="$(pwd)/first-seeded.git"
+  second="$(pwd)/second-seeded.git"
+  git init --bare "$first"
+  git init --bare "$second"
+  git init multi-source
+  cd multi-source
+  git lfs install --local
+  git lfs track "*.dat"
+  echo "both receivers already hold these bytes" > proof.dat
+  git add .gitattributes proof.dat
+  git commit -m "Track payload"
+  git remote add backup "$first"
+  git remote add seed "$second"
+  git push backup HEAD:refs/heads/main
+  git push seed HEAD:refs/heads/main
+  git remote set-url --add --push backup "$first"
+  git remote set-url --add --push backup "$second"
+  rm -rf .git/lfs/objects
+
+  git lfs push backup HEAD
+  git push backup HEAD:refs/heads/topic
+  for receiver in "$first" "$second"; do
+    git --git-dir="$receiver" rev-parse --verify refs/heads/topic
+  done
+)
+end_test
+
+begin_test "standalone-file-custom-pack-commands"
+(
+  set -e
+
+  visible="$(pwd)/visible.git"
+  actual="$(pwd)/actual.git"
+  git init --bare "$visible"
+  git init --bare "$actual"
+  git init custom-pack-source
+  cd custom-pack-source
+  git lfs install --local
+  git lfs track "*.dat"
+  git add .gitattributes
+  git commit -m "Track data"
+  git remote add seed "$actual"
+  git push seed HEAD:refs/heads/aux
+  git update-ref refs/remotes/review/aux HEAD
+
+  echo "historical custom pack payload" > proof.dat
+  git add proof.dat
+  git commit -m "Store historical data"
+  historical=$(git rev-parse HEAD)
+  git remote add visible "$visible"
+  git push visible HEAD:refs/heads/main
+  git remote add review "$visible"
+  git update-ref refs/remotes/review/main "$historical"
+  git rm proof.dat
+  git commit -m "Remove from tip"
+
+  for service in upload receive; do
+    cat > "$service-wrapper" <<WRAPPER
+#!/bin/sh
+exec git $service-pack "\$TEST_RECEIVER"
+WRAPPER
+    chmod +x "$service-wrapper"
+    git config "remote.review.${service}pack" "'$(pwd)/$service-wrapper'"
+  done
+  export TEST_RECEIVER="$actual"
+  git config remote.review.lfspushurl "file://$actual"
+  git push review HEAD:refs/heads/topic
+
+  git clone --no-checkout "$actual" ../custom-pack-reader
+  GIT_LFS_SKIP_SMUDGE=1 git -C ../custom-pack-reader checkout --detach "$historical"
+  git -C ../custom-pack-reader lfs pull origin
+  test "$(cat ../custom-pack-reader/proof.dat)" = "historical custom pack payload"
+)
+end_test

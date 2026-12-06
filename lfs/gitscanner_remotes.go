@@ -1,38 +1,40 @@
 package lfs
 
 import (
+	"github.com/git-lfs/git-lfs/v3/config"
 	"github.com/git-lfs/git-lfs/v3/git"
 	"github.com/git-lfs/git-lfs/v3/tools"
 )
 
-// calcSkippedRefs checks that locally cached versions of remote refs are still
-// present on the remote before they are used as a 'from' point. If the server
-// implements garbage collection and a remote branch had been deleted since we
-// last did 'git fetch --prune', then the objects in that branch may have also
-// been deleted on the server if unreferenced. If some refs are missing on the
-// remote, use a more explicit diff command.
-func calcSkippedRefs(remote string) []string {
-	cachedRemoteRefs, _ := git.CachedRemoteRefs(remote)
-
-	// Since CachedRemoteRefs() only returns branches, request that
-	// RemoteRefs() ignore tags and also return only branches.
-	actualRemoteRefs, _ := git.RemoteRefs(remote, false)
-
-	// The list of remote refs can be very large, so convert them to
-	// a set for faster lookups in the skip calculation loop.
-	actualRemoteRefsSet := tools.NewStringSet()
-	for _, ref := range actualRemoteRefs {
-		actualRemoteRefsSet.Add(ref.Name)
-	}
-
-	// Only check for missing refs on remote; if the ref is different it has moved
-	// forward probably, and if not and the ref has changed to a non-descendant
-	// (force push) then that will cause a re-evaluation in a subsequent command.
-	var skippedRefs []string
-	for _, cachedRef := range cachedRemoteRefs {
-		if actualRemoteRefsSet.Contains(cachedRef.Name) {
-			skippedRefs = append(skippedRefs, "^"+cachedRef.Sha)
+// Exclude a cached commit only when the receiving repository advertises it.
+// A renamed remote, a separate push URL, or a force-push can leave stale
+// remote-tracking branches pointing at commits absent from the receiver.
+func calcSkippedRefs(env config.Environment, remote, pushURL string) []string {
+	// A configured pack command can serve a different repository at the
+	// same URL. An independent ls-remote would then prove the wrong history.
+	for _, setting := range []string{"uploadpack", "receivepack"} {
+		if _, ok := env.Get("remote." + remote + "." + setting); ok {
+			return nil
 		}
 	}
-	return skippedRefs
+	cached, err := git.CachedRemoteRefs(remote)
+	if err != nil || len(cached) == 0 {
+		return nil
+	}
+	actual, err := git.PushRemoteRefs(remote, pushURL)
+	if err != nil {
+		return nil
+	}
+
+	advertised := tools.NewStringSet()
+	for _, ref := range actual {
+		advertised.Add(ref.Sha)
+	}
+	var exclude []string
+	for _, ref := range cached {
+		if advertised.Contains(ref.Sha) {
+			exclude = append(exclude, "^"+ref.Sha)
+		}
+	}
+	return exclude
 }

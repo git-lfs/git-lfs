@@ -58,6 +58,9 @@ func prePushCommand(cmd *cobra.Command, args []string) {
 	}
 
 	ctx := newUploadContext(prePushDryRun)
+	if len(args) > 1 {
+		ctx.pushURL = args[1]
+	}
 	updates := prePushRefs(os.Stdin)
 	if err := uploadForRefUpdates(ctx, updates, false); err != nil {
 		ExitWithError(err)
