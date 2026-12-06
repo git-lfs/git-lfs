@@ -57,6 +57,11 @@ func prePushCommand(cmd *cobra.Command, args []string) {
 		Exit(tr.Tr.Get("Invalid remote name %q: %s", args[0], err))
 	}
 
+	if len(args) > 1 {
+		if err := getAPIClient().Endpoints.SelectHookDestination(remote, args[1]); err != nil {
+			ExitWithError(err)
+		}
+	}
 	ctx := newUploadContext(prePushDryRun)
 	if len(args) > 1 {
 		ctx.pushURL = args[1]

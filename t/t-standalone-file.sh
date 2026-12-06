@@ -693,3 +693,36 @@ WRAPPER
   test "$(cat ../custom-pack-reader/proof.dat)" = "historical custom pack payload"
 )
 end_test
+
+begin_test "standalone-file-upload-to-each-push-destination"
+(
+  set -e
+
+  first="$(pwd)/first-store.git"
+  last="$(pwd)/last-store.git"
+  git init --bare "$first"
+  git init --bare "$last"
+  git init store-source
+  cd store-source
+  git lfs install --local
+  git remote add dest "$first"
+  git remote set-url --add --push dest "$first"
+  git remote set-url --add --push dest "$last"
+  git lfs track "*.dat"
+  echo "historical payload" > proof.dat
+  git add .gitattributes proof.dat
+  git commit -m "Add payload"
+  historical=$(git rev-parse HEAD)
+  git rm proof.dat
+  git commit -m "Remove from branch tip"
+  git push dest HEAD:refs/heads/topic
+
+  for receiver in "$first" "$last"; do
+    reader="../reader-$(basename "$receiver")"
+    git clone --no-checkout "$receiver" "$reader"
+    GIT_LFS_SKIP_SMUDGE=1 git -C "$reader" checkout --detach "$historical"
+    git -C "$reader" lfs pull origin
+    test "$(cat "$reader/proof.dat")" = "historical payload"
+  done
+)
+end_test

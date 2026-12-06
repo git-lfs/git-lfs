@@ -1396,9 +1396,8 @@ func RemoteRefs(remoteName string, withTags bool) ([]*Ref, error) {
 	return remoteRefs(remoteName, remoteName, withTags)
 }
 
-// PushRemoteRefs returns commits advertised by the hook destination, or by
-// every configured push destination when called outside a pre-push hook.
-func PushRemoteRefs(remoteName, hookURL string) ([]*Ref, error) {
+// PushURLs returns all configured push destinations after Git URL rewriting.
+func PushURLs(remoteName string) ([]string, error) {
 	cmd, err := gitNoLFS("remote", "get-url", "--push", "--all", "--", remoteName)
 	if err != nil {
 		return nil, err
@@ -1410,6 +1409,16 @@ func PushRemoteRefs(remoteName, hookURL string) ([]*Ref, error) {
 	urls := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	for i := range urls {
 		urls[i] = strings.TrimSuffix(urls[i], "\r")
+	}
+	return urls, nil
+}
+
+// PushRemoteRefs returns commits advertised by the hook destination, or by
+// every configured push destination when called outside a pre-push hook.
+func PushRemoteRefs(remoteName, hookURL string) ([]*Ref, error) {
+	urls, err := PushURLs(remoteName)
+	if err != nil {
+		return nil, err
 	}
 	if len(urls) == 1 && urls[0] != "" {
 		return remoteRefs(urls[0], remoteName, false)
