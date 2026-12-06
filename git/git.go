@@ -1397,7 +1397,7 @@ func RemoteRefs(remoteName string, withTags bool) ([]*Ref, error) {
 }
 
 // PushRemoteRefs lists branches at the push endpoint of a named remote.
-func PushRemoteRefs(remoteName string) ([]*Ref, error) {
+func PushRemoteRefs(remoteName, hookURL string) ([]*Ref, error) {
 	cmd, err := gitNoLFS("remote", "get-url", "--push", "--all", "--", remoteName)
 	if err != nil {
 		return nil, err
@@ -1406,11 +1406,19 @@ func PushRemoteRefs(remoteName string) ([]*Ref, error) {
 	if err != nil {
 		return nil, err
 	}
-	url := strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r")
-	if url == "" || strings.ContainsAny(url, "\r\n") {
-		return nil, errors.New(tr.Tr.Get("expected one push URL for %q", remoteName))
+	urls := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	for i := range urls {
+		urls[i] = strings.TrimSuffix(urls[i], "\r")
 	}
-	return remoteRefs(url, remoteName, false)
+	if len(urls) == 1 && urls[0] != "" {
+		return remoteRefs(urls[0], remoteName, false)
+	}
+	// Git runs pre-push separately for each push URL. Verify the argument
+	// belongs to this remote before using its advertisement for exclusions.
+	if hookURL != "" && slices.Contains(urls, hookURL) {
+		return remoteRefs(hookURL, remoteName, false)
+	}
+	return nil, errors.New(tr.Tr.Get("ambiguous push destination for %q", remoteName))
 }
 
 func remoteRefs(destination, displayName string, withTags bool) ([]*Ref, error) {

@@ -60,6 +60,7 @@ func uploadRangeOrAll(g *lfs.GitScanner, ctx *uploadContext, q *tq.TransferQueue
 }
 
 type uploadContext struct {
+	pushURL      string // Actual destination supplied by Git to the pre-push hook.
 	Remote       string
 	DryRun       bool
 	Manifest     tq.Manifest
@@ -141,7 +142,7 @@ func (c *uploadContext) addScannerError(err error) {
 }
 
 func (c *uploadContext) buildGitScanner() *lfs.GitScanner {
-	return lfs.NewGitScannerForPush(cfg, c.Remote, func(n string) { c.lockVerifier.LockedByThem(n) }, c.lockVerifier)
+	return lfs.NewGitScannerForPush(cfg, c.Remote, c.pushURL, func(n string) { c.lockVerifier.LockedByThem(n) }, c.lockVerifier)
 }
 
 func (c *uploadContext) gitScannerCallback(tqueue *tq.TransferQueue) func(*lfs.WrappedPointer, error) {

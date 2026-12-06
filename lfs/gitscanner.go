@@ -61,11 +61,11 @@ func NewGitScanner(cfg *config.Configuration, cb GitScannerFoundPointer) *GitSca
 // given remote and for locks on non-LFS objects held by other users.
 // Needed for ScanMultiRangeToRemote(), and for ScanRefWithDeleted() when
 // used for a "git lfs push --all" command.
-func NewGitScannerForPush(cfg *config.Configuration, remote string, cb GitScannerFoundLockable, potentialLockables GitScannerSet) *GitScanner {
+func NewGitScannerForPush(cfg *config.Configuration, remote, pushURL string, cb GitScannerFoundLockable, potentialLockables GitScannerSet) *GitScanner {
 	return &GitScanner{
 		cfg:                cfg,
 		remote:             remote,
-		skippedRefs:        calcSkippedRefs(remote),
+		skippedRefs:        calcSkippedRefs(remote, pushURL),
 		foundLockable:      cb,
 		potentialLockables: potentialLockables,
 	}

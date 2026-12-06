@@ -614,3 +614,33 @@ begin_test "standalone-file-already-uploaded-with-spaces"
   cmp proof.dat ../space-reader/proof.dat
 )
 end_test
+
+begin_test "standalone-file-push-to-two-seeded-receivers"
+(
+  set -e
+
+  first="$(pwd)/first-seeded.git"
+  second="$(pwd)/second-seeded.git"
+  git init --bare "$first"
+  git init --bare "$second"
+  git init multi-source
+  cd multi-source
+  git lfs install --local
+  git lfs track "*.dat"
+  echo "both receivers already hold these bytes" > proof.dat
+  git add .gitattributes proof.dat
+  git commit -m "Track payload"
+  git remote add backup "$first"
+  git remote add seed "$second"
+  git push backup HEAD:refs/heads/main
+  git push seed HEAD:refs/heads/main
+  git remote set-url --add --push backup "$first"
+  git remote set-url --add --push backup "$second"
+  rm -rf .git/lfs/objects
+
+  git push backup HEAD:refs/heads/topic
+  for receiver in "$first" "$second"; do
+    git --git-dir="$receiver" rev-parse --verify refs/heads/topic
+  done
+)
+end_test

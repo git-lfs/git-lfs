@@ -8,12 +8,12 @@ import (
 // Exclude a cached commit only when the receiving repository advertises it.
 // A renamed remote, a separate push URL, or a force-push can leave stale
 // remote-tracking branches pointing at commits absent from the receiver.
-func calcSkippedRefs(remote string) []string {
+func calcSkippedRefs(remote, pushURL string) []string {
 	cached, err := git.CachedRemoteRefs(remote)
 	if err != nil || len(cached) == 0 {
 		return nil
 	}
-	actual, err := git.PushRemoteRefs(remote)
+	actual, err := git.PushRemoteRefs(remote, pushURL)
 	if err != nil {
 		return nil
 	}
