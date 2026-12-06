@@ -28,6 +28,7 @@ type customAdapter struct {
 	concurrent          bool
 	originalConcurrency int
 	standalone          bool
+	builtInFile         bool
 }
 
 // Struct to capture stderr and write to trace
@@ -149,8 +150,14 @@ func (a *customAdapter) WorkerStarting(workerNum int) (interface{}, error) {
 	ctx := &customAdapterWorkerContext{workerNum, cmd, outp, bufio.NewReader(outp), inp, tracer}
 
 	// send initiate message
+	remote := a.remote
+	if a.direction == Upload && a.builtInFile {
+		// The child has its own config instance. Send the resolved store so it
+		// uses the same destination as the originating hook invocation.
+		remote = a.apiClient.Endpoints.Endpoint(a.getOperationName(), a.remote).Url
+	}
 	initReq := NewCustomAdapterInitRequest(
-		a.getOperationName(), a.remote, a.concurrent, a.originalConcurrency,
+		a.getOperationName(), remote, a.concurrent, a.originalConcurrency,
 	)
 	resp, err := a.exchangeMessage(ctx, initReq)
 	if err != nil {
@@ -341,7 +348,7 @@ func (a *customAdapter) DoTransfer(ctx interface{}, t *Transfer, cb ProgressCall
 }
 
 func newCustomAdapter(f *fs.Filesystem, name string, dir Direction, path, args string, concurrent, standalone bool) *customAdapter {
-	c := &customAdapter{newAdapterBase(f, name, dir, nil), path, args, concurrent, 3, standalone}
+	c := &customAdapter{newAdapterBase(f, name, dir, nil), path, args, concurrent, 3, standalone, false}
 	// self implements impl
 	c.transferImpl = c
 	return c
@@ -354,7 +361,9 @@ const (
 func configureDefaultCustomAdapters(git Env, m *concreteManifest) {
 	newfunc := func(name string, dir Direction) Adapter {
 		standalone := m.standaloneTransferAgent != ""
-		return newCustomAdapter(m.fs, standaloneFileName, dir, "git-lfs", "standalone-file", false, standalone)
+		a := newCustomAdapter(m.fs, standaloneFileName, dir, "git-lfs", "standalone-file", false, standalone)
+		a.builtInFile = true
+		return a
 	}
 	m.RegisterNewAdapterFunc(standaloneFileName, Download, true, newfunc)
 	m.RegisterNewAdapterFunc(standaloneFileName, Upload, true, newfunc)

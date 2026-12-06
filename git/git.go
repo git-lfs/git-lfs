@@ -1393,23 +1393,93 @@ func Fetch(remotes ...string) error {
 // RemoteRefs returns a list of branches and, optionally, tags for a remote
 // by actually accessing the remote via git ls-remote.
 func RemoteRefs(remoteName string, withTags bool) ([]*Ref, error) {
+	return remoteRefs(remoteName, remoteName, withTags)
+}
+
+// PushURLs returns all configured push destinations after Git URL rewriting.
+func PushURLs(remoteName string) ([]string, error) {
+	cmd, err := gitNoLFS("remote", "get-url", "--push", "--all", "--", remoteName)
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	urls := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	for i := range urls {
+		urls[i] = strings.TrimSuffix(urls[i], "\r")
+	}
+	return urls, nil
+}
+
+// PushRemoteRefs returns commits advertised by the hook destination, or by
+// every configured push destination when called outside a pre-push hook.
+func PushRemoteRefs(remoteName, hookURL string) ([]*Ref, error) {
+	urls, err := PushURLs(remoteName)
+	if err != nil {
+		return nil, err
+	}
+	if len(urls) == 1 && urls[0] != "" {
+		return remoteRefs(urls[0], remoteName, false)
+	}
+	// Git runs pre-push separately for each push URL. Verify the argument
+	// belongs to this remote before using its advertisement for exclusions.
+	if hookURL != "" && slices.Contains(urls, hookURL) {
+		return remoteRefs(hookURL, remoteName, false)
+	}
+	if hookURL != "" || urls[0] == "" {
+		return nil, errors.New(tr.Tr.Get("ambiguous push destination for %q", remoteName))
+	}
+
+	// A manual git lfs push has no hook URL. Never omit objects just
+	// because one of the receivers already has the corresponding commit.
+	common, err := remoteRefs(urls[0], remoteName, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, url := range urls[1:] {
+		if len(common) == 0 {
+			break
+		}
+		refs, err := remoteRefs(url, remoteName, false)
+		if err != nil {
+			return nil, err
+		}
+		present := tools.NewStringSet()
+		for _, ref := range refs {
+			present.Add(ref.Sha)
+		}
+		common = slices.DeleteFunc(common, func(ref *Ref) bool { return !present.Contains(ref.Sha) })
+	}
+	return common, nil
+}
+
+func remoteRefs(destination, displayName string, withTags bool) ([]*Ref, error) {
 	var ret []*Ref
 	args := []string{"ls-remote", "--heads", "-q"}
 	if withTags {
 		args = append(args, "--tags")
 	}
-	args = append(args, remoteName)
+	args = append(args, "--", destination)
 
 	cmd, err := gitNoLFS(args...)
 	if err != nil {
 		return nil, errors.New(tr.Tr.Get("failed to find `git ls-remote`: %v", err))
 	}
 
+	// A configured URL can carry credentials. Trace the named remote instead.
+	if destination != displayName {
+		cmd.TraceArgs = append([]string(nil), cmd.Args...)
+		cmd.TraceArgs[len(cmd.TraceArgs)-1] = displayName
+	}
 	outp, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, errors.New(tr.Tr.Get("failed to call `git ls-remote`: %v", err))
 	}
-	cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
 	scanner := bufio.NewScanner(outp)
 
 	for scanner.Scan() {

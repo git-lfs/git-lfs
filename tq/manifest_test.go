@@ -75,3 +75,24 @@ func TestManifestIgnoresNonInts(t *testing.T) {
 	assert.Equal(t, 10, m.MaxRetryDelay())
 	assert.Equal(t, 300, m.MaxRetryTime())
 }
+
+func TestStandaloneFileOverridePreservesNamedRemote(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		config  map[string]string
+		builtIn bool
+	}{
+		{"built-in file adapter", nil, true},
+		{"user command with the same adapter name", map[string]string{
+			"lfs.customtransfer.lfs-standalone-file.path": "external-command",
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := lfsapi.NewClient(lfshttp.NewContext(nil, nil, tc.config))
+			defer client.Close()
+			manifest := NewManifest(nil, client, "", "")
+			adapter := manifest.NewAdapterOrDefault(standaloneFileName, Upload).(*customAdapter)
+			assert.Equal(t, tc.builtIn, adapter.builtInFile)
+		})
+	}
+}

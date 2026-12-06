@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -28,12 +29,15 @@ type EndpointFinder interface {
 	Endpoint(operation, remote string) lfshttp.Endpoint
 	RemoteEndpoint(operation, remote string) lfshttp.Endpoint
 	GitRemoteURL(remote string, forpush bool) string
+	SelectHookDestination(remote, url string) error
 	AccessFor(rawurl string) creds.Access
 	SetAccess(access creds.Access)
 	GitProtocol() string
 }
 
 type endpointGitFinder struct {
+	hookRemote  string
+	hookURL     string
 	gitConfig   *git.Configuration
 	gitEnv      config.Environment
 	gitProtocol string
@@ -187,7 +191,30 @@ func ExtractRemoteUrl(line string) (string, error) {
 	return "", fmt.Errorf("failed to extract remote URL from \"%s\"", line)
 }
 
+// SelectHookDestination binds this invocation to the receiver supplied by Git.
+func (e *endpointGitFinder) SelectHookDestination(remote, url string) error {
+	push := e.gitEnv.GetAll("remote." + remote + ".pushurl")
+	if len(push) == 0 {
+		push = e.gitEnv.GetAll("remote." + remote + ".url")
+	}
+	if len(push) < 2 {
+		return nil
+	}
+	destinations, err := git.PushURLs(remote)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(destinations, url) {
+		return fmt.Errorf("pre-push destination does not match a configured push URL for %q", remote)
+	}
+	e.hookRemote, e.hookURL = remote, url
+	return nil
+}
+
 func (e *endpointGitFinder) GitRemoteURL(remote string, forpush bool) string {
+	if forpush && e.hookURL != "" && remote == e.hookRemote {
+		return e.hookURL
+	}
 	if e.gitEnv != nil {
 		if forpush {
 			if u, ok := e.gitEnv.Get("remote." + remote + ".pushurl"); ok {
