@@ -36,6 +36,7 @@ type inputMessage struct {
 // errorMessage represents an optional error message that may occur in a
 // completion response.
 type errorMessage struct {
+	Code    int    `json:"code,omitempty"`
 	Message string `json:"message"`
 }
 
@@ -211,6 +212,14 @@ func (h *fileHandler) dispatch(msg *inputMessage) (bool, error) {
 		fmt.Fprintln(h.output, "{}")
 	case "upload":
 		h.respond(h.upload(msg.Oid, msg.Size, msg.Path))
+	case "check-upload":
+		response := completeMessage{Event: "complete", Oid: msg.Oid}
+		if !h.remoteConfig.LFSObjectExists(msg.Oid, msg.Size) {
+			response.Error = &errorMessage{Code: 404, Message: tr.Tr.Get("remote missing object %s", msg.Oid)}
+		}
+		if err := json.NewEncoder(h.output).Encode(response); err != nil {
+			return false, err
+		}
 	case "download":
 		h.respond(h.download(msg.Oid, msg.Size))
 	case "terminate":

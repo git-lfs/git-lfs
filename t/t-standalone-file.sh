@@ -556,3 +556,40 @@ begin_test "standalone-file error"
   grep 'not.*a git repository' pusherror.log
 )
 end_test
+
+begin_test "standalone-file-check-remote-when-upload-source-is-missing"
+(
+  set -e
+  populated="$(pwd)/populated.git"
+  empty="$(pwd)/empty.git"
+  git init --bare "$populated"
+  git init --bare "$empty"
+  git init object-source
+  cd object-source
+  git lfs install --local
+  git lfs track "*.dat"
+  echo "file present on receiver" > proof.dat
+  git add .gitattributes proof.dat
+  git commit -m "Add payload"
+  git remote add seed "$populated"
+  git push seed HEAD:refs/heads/history
+
+  git remote add populated "$populated"
+  git remote add empty "$empty"
+  rm -rf .git/lfs/objects
+  git push populated HEAD:refs/heads/topic
+  git clone --no-checkout "$populated" ../object-reader
+  GIT_LFS_SKIP_SMUDGE=1 git -C ../object-reader checkout --detach origin/topic
+  git -C ../object-reader lfs pull origin
+  test "$(cat ../object-reader/proof.dat)" = "file present on receiver"
+
+  if git push empty HEAD:refs/heads/topic > missing.log 2>&1; then
+    exit 1
+  fi
+  grep '(missing) proof.dat' missing.log
+  if git --git-dir="$empty" show-ref --verify refs/heads/topic; then
+    exit 1
+  fi
+  git -c lfs.allowincompletepush=true push empty HEAD:refs/heads/topic
+)
+end_test

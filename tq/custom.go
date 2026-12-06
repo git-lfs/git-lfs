@@ -23,11 +23,12 @@ import (
 // Adapter for custom transfer via external process
 type customAdapter struct {
 	*adapterBase
-	path                string
-	args                string
-	concurrent          bool
-	originalConcurrency int
-	standalone          bool
+	path                  string
+	args                  string
+	concurrent            bool
+	originalConcurrency   int
+	standalone            bool
+	checkRemoteForMissing bool
 }
 
 // Struct to capture stderr and write to trace
@@ -277,6 +278,10 @@ func (a *customAdapter) DoTransfer(ctx interface{}, t *Transfer, cb ProgressCall
 	var req *customAdapterTransferRequest
 	if a.direction == Upload {
 		req = NewCustomAdapterUploadRequest(t.Oid, t.Size, t.Path, rel)
+		if a.checkRemoteForMissing && t.Missing {
+			req.Event = "check-upload"
+			req.Path = ""
+		}
 	} else {
 		req = NewCustomAdapterDownloadRequest(t.Oid, t.Size, rel)
 	}
@@ -308,6 +313,9 @@ func (a *customAdapter) DoTransfer(ctx interface{}, t *Transfer, cb ProgressCall
 				return errors.New(tr.Tr.Get("unexpected OID %q in response, expecting %q", resp.Oid, t.Oid))
 			}
 			if resp.Error != nil {
+				if a.checkRemoteForMissing && t.Missing && resp.Error.Code == 404 {
+					return newObjectMissingError(t.Name, t.Oid)
+				}
 				return errors.New(tr.Tr.Get("error transferring %q: %v", t.Oid, resp.Error))
 			}
 			if a.direction == Download {
@@ -341,7 +349,7 @@ func (a *customAdapter) DoTransfer(ctx interface{}, t *Transfer, cb ProgressCall
 }
 
 func newCustomAdapter(f *fs.Filesystem, name string, dir Direction, path, args string, concurrent, standalone bool) *customAdapter {
-	c := &customAdapter{newAdapterBase(f, name, dir, nil), path, args, concurrent, 3, standalone}
+	c := &customAdapter{newAdapterBase(f, name, dir, nil), path, args, concurrent, 3, standalone, false}
 	// self implements impl
 	c.transferImpl = c
 	return c
@@ -354,7 +362,9 @@ const (
 func configureDefaultCustomAdapters(git Env, m *concreteManifest) {
 	newfunc := func(name string, dir Direction) Adapter {
 		standalone := m.standaloneTransferAgent != ""
-		return newCustomAdapter(m.fs, standaloneFileName, dir, "git-lfs", "standalone-file", false, standalone)
+		a := newCustomAdapter(m.fs, standaloneFileName, dir, "git-lfs", "standalone-file", false, standalone)
+		a.checkRemoteForMissing = true
+		return a
 	}
 	m.RegisterNewAdapterFunc(standaloneFileName, Download, true, newfunc)
 	m.RegisterNewAdapterFunc(standaloneFileName, Upload, true, newfunc)

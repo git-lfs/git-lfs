@@ -768,7 +768,12 @@ func (q *TransferQueue) partitionTransfers(transfers []*Transfer) (present []*Tr
 			fd, serr := os.Stat(t.Path)
 			if serr != nil {
 				if os.IsNotExist(serr) {
-					err = newObjectMissingError(t.Name, t.Oid)
+					if a, ok := q.adapter.(*customAdapter); ok && a.checkRemoteForMissing {
+						// The built-in file adapter can check its store without a local copy.
+						t.Missing = true
+					} else {
+						err = newObjectMissingError(t.Name, t.Oid)
+					}
 				} else {
 					err = serr
 				}
