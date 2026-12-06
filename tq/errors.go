@@ -7,6 +7,8 @@ type MalformedObjectError struct {
 	Oid  string
 
 	missing bool
+	// RemoteCorrupt identifies a failed receiver check for an absent upload source.
+	RemoteCorrupt bool
 }
 
 func newObjectMissingError(name, oid string) error {

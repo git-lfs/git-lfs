@@ -318,7 +318,7 @@ func (a *customAdapter) DoTransfer(ctx interface{}, t *Transfer, cb ProgressCall
 					case 404:
 						return newObjectMissingError(t.Name, t.Oid)
 					case 422:
-						return newCorruptObjectError(t.Name, t.Oid)
+						return &MalformedObjectError{Name: t.Name, Oid: t.Oid, RemoteCorrupt: true}
 					}
 				}
 				return errors.New(tr.Tr.Get("error transferring %q: %v", t.Oid, resp.Error))

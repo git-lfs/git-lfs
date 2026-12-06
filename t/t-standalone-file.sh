@@ -591,7 +591,7 @@ begin_test "standalone-file-check-remote-when-upload-source-is-missing"
   if git push unchecked HEAD:refs/heads/corrupt > corrupt.log 2>&1; then
     exit 1
   fi
-  grep '(corrupt) proof.dat' corrupt.log
+  grep '(corrupt) proof.dat.*local object missing, remote copy failed verification' corrupt.log
   if git --git-dir="$populated" show-ref --verify refs/heads/corrupt; then
     exit 1
   fi
