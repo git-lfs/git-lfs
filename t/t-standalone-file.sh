@@ -583,6 +583,19 @@ begin_test "standalone-file-check-remote-when-upload-source-is-missing"
   git -C ../object-reader lfs pull origin
   test "$(cat ../object-reader/proof.dat)" = "file present on receiver"
 
+  # Leave the OID and length intact, but damage the only remaining copy.
+  gitdir_oid=$(git show HEAD:proof.dat | sed -n 's/^oid sha256://p')
+  stored=$(find "$populated/lfs/objects" -type f -name "$gitdir_oid")
+  printf X | dd of="$stored" bs=1 count=1 conv=notrunc
+  git remote add unchecked "$populated"
+  if git push unchecked HEAD:refs/heads/corrupt > corrupt.log 2>&1; then
+    exit 1
+  fi
+  grep '(corrupt) proof.dat' corrupt.log
+  if git --git-dir="$populated" show-ref --verify refs/heads/corrupt; then
+    exit 1
+  fi
+
   if git push empty HEAD:refs/heads/topic > missing.log 2>&1; then
     exit 1
   fi

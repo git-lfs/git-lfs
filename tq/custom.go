@@ -313,8 +313,13 @@ func (a *customAdapter) DoTransfer(ctx interface{}, t *Transfer, cb ProgressCall
 				return errors.New(tr.Tr.Get("unexpected OID %q in response, expecting %q", resp.Oid, t.Oid))
 			}
 			if resp.Error != nil {
-				if a.checkRemoteForMissing && t.Missing && resp.Error.Code == 404 {
-					return newObjectMissingError(t.Name, t.Oid)
+				if a.checkRemoteForMissing && t.Missing {
+					switch resp.Error.Code {
+					case 404:
+						return newObjectMissingError(t.Name, t.Oid)
+					case 422:
+						return newCorruptObjectError(t.Name, t.Oid)
+					}
 				}
 				return errors.New(tr.Tr.Get("error transferring %q: %v", t.Oid, resp.Error))
 			}
