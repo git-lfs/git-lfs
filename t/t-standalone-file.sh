@@ -645,3 +645,51 @@ begin_test "standalone-file-push-to-two-seeded-receivers"
   done
 )
 end_test
+
+begin_test "standalone-file-custom-pack-commands"
+(
+  set -e
+
+  visible="$(pwd)/visible.git"
+  actual="$(pwd)/actual.git"
+  git init --bare "$visible"
+  git init --bare "$actual"
+  git init custom-pack-source
+  cd custom-pack-source
+  git lfs install --local
+  git lfs track "*.dat"
+  git add .gitattributes
+  git commit -m "Track data"
+  git remote add seed "$actual"
+  git push seed HEAD:refs/heads/aux
+  git update-ref refs/remotes/review/aux HEAD
+
+  echo "historical custom pack payload" > proof.dat
+  git add proof.dat
+  git commit -m "Store historical data"
+  historical=$(git rev-parse HEAD)
+  git remote add visible "$visible"
+  git push visible HEAD:refs/heads/main
+  git remote add review "$visible"
+  git update-ref refs/remotes/review/main "$historical"
+  git rm proof.dat
+  git commit -m "Remove from tip"
+
+  for service in upload receive; do
+    cat > "$service-wrapper" <<WRAPPER
+#!/bin/sh
+exec git $service-pack "\$TEST_RECEIVER"
+WRAPPER
+    chmod +x "$service-wrapper"
+    git config "remote.review.${service}pack" "'$(pwd)/$service-wrapper'"
+  done
+  export TEST_RECEIVER="$actual"
+  git config remote.review.lfspushurl "file://$actual"
+  git push review HEAD:refs/heads/topic
+
+  git clone --no-checkout "$actual" ../custom-pack-reader
+  GIT_LFS_SKIP_SMUDGE=1 git -C ../custom-pack-reader checkout --detach "$historical"
+  git -C ../custom-pack-reader lfs pull origin
+  test "$(cat ../custom-pack-reader/proof.dat)" = "historical custom pack payload"
+)
+end_test

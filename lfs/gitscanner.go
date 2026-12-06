@@ -65,7 +65,7 @@ func NewGitScannerForPush(cfg *config.Configuration, remote, pushURL string, cb 
 	return &GitScanner{
 		cfg:                cfg,
 		remote:             remote,
-		skippedRefs:        calcSkippedRefs(remote, pushURL),
+		skippedRefs:        calcSkippedRefs(cfg.GitEnv(), remote, pushURL),
 		foundLockable:      cb,
 		potentialLockables: potentialLockables,
 	}
