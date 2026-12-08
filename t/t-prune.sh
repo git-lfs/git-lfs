@@ -1450,11 +1450,13 @@ begin_test "prune does not invoke external diff programs"
 
   clone_repo "remote-$reponame" "clone-$reponame"
 
-  # Git 2.54 and later start a detached `git maintenance run --auto` after
-  # every commit, and its geometric repack removes loose objects while
-  # `git lfs prune` is still reading them, which fails this test with
-  # "missing object" from time to time.  See
-  # https://github.com/git-lfs/git-lfs/issues/6309.
+  # Our test creates 1000 loose objects, and with Git v2.54.0 and later
+  # this causes Git's background maintenance to perform a geometric repack,
+  # which results in loose objects being removed while the "git lfs prune"
+  # command is still reading them. The command then fails intermittently
+  # with a "missing object" error, so for the present, we just disable
+  # Git's automatic background maintenance.
+  # See https://github.com/git-lfs/git-lfs/issues/6424.
   git config maintenance.auto false
 
   git config diff.word.textconv 'false'
