@@ -109,6 +109,13 @@ If no refs are given as arguments, the currently checked out ref is
 used. In addition, if enabled, recently changed refs and commits are
 also included. See <<_recent_changes>> for details.
 
+== RESUMING INTERRUPTED DOWNLOADS
+
+If an object's download is interrupted, the partial data may be
+retained and used to reduce the size of subsequent fetches, if the
+server and protocol in use support requests for specific portions
+of an object (such as with HTTP range requests).
+
 == RECENT CHANGES
 
 If the `--recent` option is specified, or if the gitconfig option
