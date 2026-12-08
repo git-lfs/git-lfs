@@ -91,7 +91,7 @@ Only fetch JPG/PNG/TGA files, wherever they are in the repository
 +
 Don't fetch any LFS objects referenced in the folder
 media/reallybigfiles, but fetch everything else
-* `git config lfs.fetchexclude "**/foo/**"`
+* `git config lfs.fetchexclude "\\**/foo/**"`
 +
 Exclude paths such as `foo/image.bin` and `assets/foo/image.bin`, while
 keeping a file such as `assets/foo` eligible. A file named `foo` inside
