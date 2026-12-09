@@ -139,6 +139,18 @@ $ sudo yum install ruby-devel
 
 (note on an AWS instance you may first need to `sudo yum-config-manager --enable rhui-REGION-rhel-server-optional`)
 
+On SLES and openSUSE, you will need the minimum packages installed to build Git LFS:
+
+```ShellSession
+$ sudo zypper install gcc perl
+```
+
+In order to run the RPM build `rpm/build_rpms.bsh` you will also need to:
+
+```ShellSession
+$ sudo zypper install ruby-devel
+```
+
 ### Building Git LFS
 
 The easiest way to download Git LFS for making changes is `git clone`:
