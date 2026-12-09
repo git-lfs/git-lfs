@@ -641,8 +641,17 @@ func RewriteLocalPathAsURL(path string) string {
 	return fmt.Sprintf("file://%s%s", slash, filepath.ToSlash(path))
 }
 
+// UpdateIndexFromStdin returns a command that records the given paths in the
+// index from their current working tree state, and updates their stat data so
+// the next status check does not report them as modified.
+//
+// It deliberately omits --refresh: that option rescans the whole repository
+// before the paths on stdin are read, which is slow on a large index and made
+// "git lfs checkout" race with files it was still writing. The paths are named
+// on stdin, so the per-path stat update that --stdin performs is all that is
+// needed.
 func UpdateIndexFromStdin() (*subprocess.Cmd, error) {
-	return git("update-index", "-q", "--refresh", "--stdin")
+	return git("update-index", "--stdin")
 }
 
 // RecentBranches returns branches with commit dates on or after the given date/time
