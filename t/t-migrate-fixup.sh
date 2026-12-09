@@ -22,6 +22,25 @@ begin_test "migrate import (--fixup)"
 )
 end_test
 
+begin_test "migrate import (--fixup, system gitattributes disabled)"
+(
+  set -e
+
+  # Only test with Git version 2.42.0 or later, as we only run the
+  # "git var GIT_ATTR_SYSTEM" command with those versions.
+  ensure_git_version_isnt "$VERSION_LOWER" "2.42.0"
+
+  setup_single_local_branch_tracked_corrupt
+
+  txt_oid="$(calc_oid "$(git cat-file -p :a.txt)")"
+
+  GIT_ATTR_NOSYSTEM=1 git lfs migrate import --everything --fixup --yes
+
+  assert_pointer "refs/heads/main" "a.txt" "$txt_oid" "120"
+  assert_local_object "$txt_oid" "120"
+)
+end_test
+
 begin_test "migrate import (--fixup, special attributes)"
 (
   set -e
