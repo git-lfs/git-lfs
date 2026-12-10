@@ -356,6 +356,32 @@ begin_test "migrate import (include/exclude ref)"
 )
 end_test
 
+begin_test "migrate import (include/exclude ref with comma)"
+(
+  set -e
+
+  setup_multiple_remote_branches
+
+  git branch "feature,copy" refs/heads/my-feature
+  git update-ref "refs/tags/main,base" refs/heads/main
+
+  md_main_oid="$(calc_oid "$(git cat-file -p "refs/heads/main:a.md")")"
+  md_feature_oid="$(calc_oid "$(git cat-file -p "refs/heads/my-feature:a.md")")"
+  txt_feature_oid="$(calc_oid "$(git cat-file -p "refs/heads/my-feature:a.txt")")"
+
+  git lfs migrate import \
+    --include-ref="refs/heads/feature,copy" \
+    --exclude-ref="refs/tags/main,base"
+
+  assert_pointer "refs/heads/feature,copy" "a.md" "$md_feature_oid" "31"
+  assert_pointer "refs/heads/feature,copy" "a.txt" "$txt_feature_oid" "30"
+  refute_local_object "$md_main_oid" "21"
+
+  main="$(git rev-parse refs/heads/main)"
+  [ -z "$(git cat-file -p "$main:.gitattributes")" ]
+)
+end_test
+
 begin_test "migrate import (include/exclude ref args)"
 (
   set -e
