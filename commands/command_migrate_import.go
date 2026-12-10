@@ -135,6 +135,7 @@ func migrateImportCommand(cmd *cobra.Command, args []string) {
 	gitfilter := lfs.NewGitFilter(cfg)
 
 	var fixups *gitattr.Tree
+	var migratedAbove *aboveTracker
 	above, err := humanize.ParseBytes(migrateImportAboveFmt)
 	if err != nil {
 		ExitWithError(errors.Wrap(err, tr.Tr.Get("Cannot parse --above=<n>")))
@@ -144,6 +145,7 @@ func migrateImportCommand(cmd *cobra.Command, args []string) {
 		if include != nil || exclude != nil || migrateFixup {
 			ExitWithError(errors.New(tr.Tr.Get("Cannot use --above with --include, --exclude, --fixup")))
 		}
+		migratedAbove = newAboveTracker()
 	}
 
 	migrate(args, rewriter, l, &githistory.RewriteOptions{
@@ -173,11 +175,14 @@ func migrateImportCommand(cmd *cobra.Command, args []string) {
 
 			var buf bytes.Buffer
 
-			if _, err := clean(gitfilter, &buf, b.Contents, path, b.Size); err != nil {
+			ptr, err := clean(gitfilter, &buf, b.Contents, path, b.Size)
+			if err != nil {
 				return nil, err
 			}
 
-			if ext := filepath.Ext(path); len(ext) > 0 && above == 0 {
+			if above > 0 {
+				migratedAbove.record(path, ptr)
+			} else if ext := filepath.Ext(path); len(ext) > 0 {
 				exts.Add(fmt.Sprintf("*%s filter=lfs diff=lfs merge=lfs -text", ext))
 			} else {
 				exts.Add(fmt.Sprintf("/%s filter=lfs diff=lfs merge=lfs -text", escapeGlobCharacters(path)))
@@ -211,24 +216,30 @@ func migrateImportCommand(cmd *cobra.Command, args []string) {
 			}
 
 			ours := tracked
-			if ours.Cardinality() == 0 {
+			if above > 0 {
+				var err error
+				ours, err = migratedAbove.attrsForTree(db, t)
+				if err != nil {
+					return nil, err
+				}
+			} else if ours.Cardinality() == 0 {
 				// If there were no explicitly tracked
 				// --include, --exclude filters, assume that the
 				// include set is the wildcard filepath
 				// extensions of files tracked.
 				ours = exts
+			}
 
-				if ours.Cardinality() == 0 {
-					// If it is still the case that we have
-					// no patterns to track, that means that
-					// we are in a tree that does not
-					// require .gitattributes changes.
-					//
-					// We can return early to avoid
-					// comparing and saving an identical
-					// tree.
-					return t, nil
-				}
+			if ours.Cardinality() == 0 {
+				// If it is still the case that we have
+				// no patterns to track, that means that
+				// we are in a tree that does not
+				// require .gitattributes changes.
+				//
+				// We can return early to avoid
+				// comparing and saving an identical
+				// tree.
+				return t, nil
 			}
 
 			theirs, err := trackedFromAttrs(db, t)
@@ -472,4 +483,132 @@ func findEntry(t *gitobj.Tree, name string) int {
 	}
 
 	return -1
+}
+
+// aboveTracker records files migrated by --above so that each rewritten commit's
+// .gitattributes only tracks files that are actually LFS pointers in that commit.
+type aboveTracker struct {
+	paths    map[string]struct{}
+	dirs     map[string]struct{}
+	pointers map[string]struct{}
+	blobs    map[string]bool
+	trees    map[string][]string
+}
+
+func newAboveTracker() *aboveTracker {
+	return &aboveTracker{
+		paths:    make(map[string]struct{}),
+		dirs:     make(map[string]struct{}),
+		pointers: make(map[string]struct{}),
+		blobs:    make(map[string]bool),
+		trees:    make(map[string][]string),
+	}
+}
+
+func (t *aboveTracker) record(path string, ptr *lfs.Pointer) {
+	t.paths[path] = struct{}{}
+	t.pointers[path+"\x00"+ptr.Oid] = struct{}{}
+	for dir := path; ; {
+		i := strings.LastIndexByte(dir, '/')
+		if i < 0 {
+			break
+		}
+		dir = dir[:i]
+		if _, ok := t.dirs[dir]; ok {
+			break
+		}
+		t.dirs[dir] = struct{}{}
+	}
+}
+
+func (t *aboveTracker) attrsForTree(db *gitobj.ObjectDatabase, tree *gitobj.Tree) (*tools.OrderedSet, error) {
+	if len(t.paths) == 0 {
+		return tools.NewOrderedSet(), nil
+	}
+	patterns, err := t.collectAttrs(db, "", tree)
+	if err != nil {
+		return nil, err
+	}
+	return tools.NewOrderedSetFromSlice(patterns), nil
+}
+
+func (t *aboveTracker) collectAttrs(db *gitobj.ObjectDatabase, prefix string, tree *gitobj.Tree) ([]string, error) {
+	var patterns []string
+	for _, entry := range tree.Entries {
+		if entry.Filemode == 0120000 {
+			continue
+		}
+
+		var fullpath string
+		if len(prefix) > 0 {
+			fullpath = prefix + "/" + entry.Name
+		} else {
+			fullpath = entry.Name
+		}
+
+		switch entry.Type() {
+		case gitobj.BlobObjectType:
+			if _, ok := t.paths[fullpath]; !ok {
+				continue
+			}
+			migrated, err := t.isMigratedBlob(db, fullpath, entry.Oid)
+			if err != nil {
+				return nil, err
+			}
+			if migrated {
+				patterns = append(patterns, fmt.Sprintf("/%s filter=lfs diff=lfs merge=lfs -text", escapeGlobCharacters(fullpath)))
+			}
+		case gitobj.TreeObjectType:
+			if _, ok := t.dirs[fullpath]; !ok {
+				continue
+			}
+			subPatterns, err := t.attrsForSubtree(db, fullpath, entry.Oid)
+			if err != nil {
+				return nil, err
+			}
+			patterns = append(patterns, subPatterns...)
+		}
+	}
+	return patterns, nil
+}
+
+func (t *aboveTracker) attrsForSubtree(db *gitobj.ObjectDatabase, prefix string, oid []byte) ([]string, error) {
+	key := prefix + "\x00" + hex.EncodeToString(oid)
+	if cached, ok := t.trees[key]; ok {
+		return cached, nil
+	}
+
+	subtree, err := db.Tree(oid)
+	if err != nil {
+		return nil, err
+	}
+
+	patterns, err := t.collectAttrs(db, prefix, subtree)
+	if err != nil {
+		return nil, err
+	}
+
+	t.trees[key] = patterns
+	return patterns, nil
+}
+
+func (t *aboveTracker) isMigratedBlob(db *gitobj.ObjectDatabase, fullpath string, oid []byte) (bool, error) {
+	key := fullpath + "\x00" + hex.EncodeToString(oid)
+	if migrated, ok := t.blobs[key]; ok {
+		return migrated, nil
+	}
+
+	blob, err := db.Blob(oid)
+	if err != nil {
+		return false, err
+	}
+	defer blob.Close()
+
+	var migrated bool
+	if ptr, err := lfs.DecodePointerFromBlob(blob); err == nil {
+		_, migrated = t.pointers[fullpath+"\x00"+ptr.Oid]
+	}
+
+	t.blobs[key] = migrated
+	return migrated, nil
 }
