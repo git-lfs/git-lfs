@@ -538,6 +538,109 @@ begin_test "migrate import (above with include or exclude)"
 )
 end_test
 
+begin_test "migrate import (above when file shrinks below threshold)"
+(
+  set -e
+
+  reponame="migrate-import-above-shrink"
+  git init "$reponame"
+  pushd "$reponame"
+    mkdir sub
+    lfstest-genrandom --base64 200 >a.bin
+    lfstest-genrandom --base64 200 >sub/b.bin
+    git add a.bin sub/b.bin
+    git commit -m "add large files"
+
+    a_large_oid="$(calc_oid "$(git cat-file -p HEAD:a.bin)")"
+    b_large_oid="$(calc_oid "$(git cat-file -p HEAD:sub/b.bin)")"
+
+    # Shrink a.bin below threshold while leaving sub/b.bin unchanged.
+    lfstest-genrandom --base64 50 >a.bin
+    git add a.bin
+    git commit -m "shrink a.bin"
+
+    a_small_oid="$(calc_oid "$(git cat-file -p HEAD:a.bin)")"
+
+    # Restore large a.bin (same OID as first commit) and remove sub/b.bin.
+    git checkout HEAD~1 -- a.bin
+    git rm sub/b.bin
+    git commit -m "restore a.bin and remove sub/b.bin"
+
+    git lfs migrate import --everything --above 150B
+
+    # Commit 1: both a.bin and sub/b.bin are pointers and tracked.
+    assert_local_object "$a_large_oid" "200"
+    assert_local_object "$b_large_oid" "200"
+    assert_pointer "HEAD~2" "a.bin" "$a_large_oid" "200"
+    assert_pointer "HEAD~2" "sub/b.bin" "$b_large_oid" "200"
+    attrs1="$(git cat-file -p HEAD~2:.gitattributes)"
+    echo "$attrs1" | grep -q "^/a.bin filter=lfs diff=lfs merge=lfs"
+    echo "$attrs1" | grep -q "^/sub/b.bin filter=lfs diff=lfs merge=lfs"
+
+    # Commit 2: a.bin is not a pointer and must not be tracked;
+    # unchanged sub/b.bin in cached subtree remains a pointer and tracked.
+    refute_pointer "HEAD~1" "a.bin" "$a_small_oid" "50"
+    refute_local_object "$a_small_oid" "50"
+    assert_pointer "HEAD~1" "sub/b.bin" "$b_large_oid" "200"
+    attrs2="$(git cat-file -p HEAD~1:.gitattributes)"
+    [ 0 -eq "$(echo "$attrs2" | grep -c "^/a.bin filter=lfs")" ]
+    echo "$attrs2" | grep -q "^/sub/b.bin filter=lfs diff=lfs merge=lfs"
+
+    # Commit 3: a.bin is a pointer again and tracked; deleted sub/b.bin is not.
+    assert_pointer "HEAD" "a.bin" "$a_large_oid" "200"
+    attrs3="$(git cat-file -p HEAD:.gitattributes)"
+    echo "$attrs3" | grep -q "^/a.bin filter=lfs diff=lfs merge=lfs"
+    [ 0 -eq "$(echo "$attrs3" | grep -c "^/sub/b.bin filter=lfs")" ]
+
+    git lfs fsck --pointers HEAD~2
+    git lfs fsck --pointers HEAD~2..HEAD
+  popd
+)
+end_test
+
+begin_test "migrate import (above across branches)"
+(
+  set -e
+
+  reponame="migrate-import-above-branches"
+  git init "$reponame"
+  pushd "$reponame"
+    lfstest-genrandom --base64 50 >file
+    git add file
+    git commit -m "initial small file"
+
+    git checkout -b branch
+    lfstest-genrandom --base64 50 >file
+    git add file
+    git commit -m "small file on branch"
+    branch_oid="$(calc_oid "$(git cat-file -p branch:file)")"
+
+    git checkout main
+    lfstest-genrandom --base64 200 >file
+    git add file
+    git commit -m "large file on main"
+    main_oid="$(calc_oid "$(git cat-file -p main:file)")"
+
+    git lfs migrate import --everything --above 150B
+
+    assert_local_object "$main_oid" "200"
+    assert_pointer "refs/heads/main" "file" "$main_oid" "200"
+    main_attrs="$(git cat-file -p main:.gitattributes)"
+    echo "$main_attrs" | grep -q "^/file filter=lfs diff=lfs merge=lfs"
+
+    refute_pointer "refs/heads/branch" "file" "$branch_oid" "50"
+    refute_local_object "$branch_oid" "50"
+    git cat-file -e branch:.gitattributes 2>/dev/null && exit 1
+
+    git lfs fsck --pointers main
+    git lfs fsck --pointers branch
+
+    git checkout branch 2>checkout.err
+    [ 0 -eq "$(grep -c "should have been a pointer" checkout.err)" ]
+  popd
+)
+end_test
+
 begin_test "migrate import (existing .gitattributes)"
 (
   set -e
