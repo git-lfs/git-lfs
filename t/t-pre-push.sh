@@ -1112,6 +1112,43 @@ begin_test "pre-push locks verify 200"
 )
 end_test
 
+begin_test "pre-push locks verify over pure SSH"
+(
+  set -e
+
+  setup_pure_ssh
+  reponame="lock-verify-ssh"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  sshurl=$(ssh_remote "$reponame")
+  git config lfs.url "$sshurl"
+  git config lfs.sshtransfer always
+  git lfs update
+
+  git commit --allow-empty -m "initial commit"
+  GIT_TRACE=1 git push origin main >push.log 2>&1
+
+  cat push.log
+  grep -F 'verifying locks for' push.log
+  grep -F 'Locking support detected on remote "origin".' push.log
+  grep -F "git config 'lfs.$sshurl.locksverify' true" push.log
+
+  httpsurl="${sshurl/ssh:\/\/git@/https://}"
+  git config "lfs.$httpsurl.locksverify" false
+  git config lfs.locksverify true
+  git commit --allow-empty -m "second commit"
+  GIT_TRACE=1 git push origin main >push.log 2>&1
+  [ "$(grep -c 'verifying locks for' push.log)" -eq 0 ]
+
+  git config "lfs.$httpsurl.locksverify" true
+  git config "lfs.$sshurl.locksverify" false
+  git commit --allow-empty -m "third commit"
+  GIT_TRACE=1 git push origin main >push.log 2>&1
+  [ "$(grep -c 'verifying locks for' push.log)" -eq 0 ]
+)
+end_test
+
 begin_test "pre-push locks verify 403 with verification enabled"
 (
   set -e

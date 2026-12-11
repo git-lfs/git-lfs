@@ -23,9 +23,8 @@ func NewURLConfig(git Environment) *URLConfig {
 
 // Get retrieves a `http.{url}.{key}` for the given key and urls, following the
 // rules in https://git-scm.com/docs/git-config#Documentation/git-config.txt-httplturlgt.
-// The value for `http.{key}` is returned as a fallback if no config keys are
-// set for the given urls.
-func (c *URLConfig) Get(prefix, rawurl, key string) (string, bool) {
+// Fallback URLs are checked in order before falling back to `http.{key}`.
+func (c *URLConfig) Get(prefix, rawurl, key string, fallbackURLs ...string) (string, bool) {
 	if c == nil {
 		return "", false
 	}
@@ -34,6 +33,11 @@ func (c *URLConfig) Get(prefix, rawurl, key string) (string, bool) {
 	prefix = strings.ToLower(prefix)
 	if v := c.getAll(prefix, rawurl, key); len(v) > 0 {
 		return v[len(v)-1], true
+	}
+	for _, fallbackURL := range fallbackURLs {
+		if v := c.getAll(prefix, fallbackURL, key); len(v) > 0 {
+			return v[len(v)-1], true
+		}
 	}
 	return c.git.Get(strings.Join([]string{prefix, key}, "."))
 }

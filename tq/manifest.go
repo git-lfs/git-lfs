@@ -191,6 +191,10 @@ func (m *concreteManifest) IsStandaloneTransfer() bool {
 	return m.standaloneTransferAgent != ""
 }
 
+func (m *concreteManifest) UsesPureSSH() bool {
+	return m.sshTransfer != nil
+}
+
 func (m *concreteManifest) batchClient() BatchClient {
 	if r := m.MaxRetries(); r > 0 {
 		m.batchClientAdapter.SetMaxRetries(r)

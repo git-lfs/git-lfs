@@ -377,6 +377,8 @@ Supports URL config lookup as described in:
 https://git-scm.com/docs/git-config#Documentation/git-config.txt-httplturlgt. To set this
 value per-host:
 `git config --global lfs.https://github.com/.locksverify [true|false]`.
+With pure SSH, Git LFS checks the SSH URL first and falls back to the
+corresponding HTTPS URL for compatibility with existing settings.
 * `lfs.sshtransfer` / `lfs.<url>.sshtransfer`
 +
 Configures whether SSH transfers (the pure SSH protocol) are used.
