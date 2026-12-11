@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -9,7 +10,6 @@ import (
 	"github.com/git-lfs/git-lfs/v3/config"
 	"github.com/git-lfs/git-lfs/v3/errors"
 	"github.com/git-lfs/git-lfs/v3/git"
-	"github.com/git-lfs/git-lfs/v3/lfshttp"
 	"github.com/git-lfs/git-lfs/v3/locking"
 	"github.com/git-lfs/git-lfs/v3/tq"
 	"github.com/git-lfs/git-lfs/v3/tr"
@@ -32,7 +32,8 @@ func verifyLocksForUpdates(lv *lockVerifier, updates []*git.RefUpdate) {
 
 // lockVerifier verifies locked files before updating one or more refs.
 type lockVerifier struct {
-	endpoint     lfshttp.Endpoint
+	configURL    string
+	configKey    string
 	verifyState  verifyState
 	verifiedRefs map[string]bool
 
@@ -63,7 +64,7 @@ func (lv *lockVerifier) Verify(ref *git.Ref) {
 	ours, theirs, err := lockClient.SearchLocksVerifiable(0, false)
 	if err != nil {
 		if errors.IsNotImplementedError(err) {
-			disableFor(lv.endpoint.Url)
+			disableFor(lv.configURL)
 		} else if lv.verifyState == verifyStateUnknown || lv.verifyState == verifyStateEnabled {
 			if errors.IsAuthError(err) {
 				if lv.verifyState == verifyStateUnknown {
@@ -73,7 +74,7 @@ func (lv *lockVerifier) Verify(ref *git.Ref) {
 				}
 			} else {
 				Error(tr.Tr.Get("Remote %q does not support the Git LFS locking API. Consider disabling it with:", cfg.PushRemote()))
-				Error("  $ git config lfs.%s.locksverify false", lv.endpoint.Url)
+				Error("  $ git config %s false", lv.configKey)
 				if lv.verifyState == verifyStateEnabled {
 					ExitWithError(err)
 				}
@@ -81,7 +82,7 @@ func (lv *lockVerifier) Verify(ref *git.Ref) {
 		}
 	} else if lv.verifyState == verifyStateUnknown {
 		Error(tr.Tr.Get("Locking support detected on remote %q. Consider enabling it with:", cfg.PushRemote()))
-		Error("  $ git config lfs.%s.locksverify true", lv.endpoint.Url)
+		Error("  $ git config %s true", lv.configKey)
 	}
 
 	lv.addLocks(ref, ours, lv.ourLocks)
@@ -157,8 +158,10 @@ func (lv *lockVerifier) newRefLocks(ref *git.Ref, l locking.Lock) *refLock {
 }
 
 func newLockVerifier(m tq.Manifest) *lockVerifier {
+	endpoint := getAPIClient().Endpoints.Endpoint("upload", cfg.PushRemote())
 	lv := &lockVerifier{
-		endpoint:     getAPIClient().Endpoints.Endpoint("upload", cfg.PushRemote()),
+		configURL:    endpoint.Url,
+		configKey:    "lfs." + endpoint.Url + ".locksverify",
 		verifiedRefs: make(map[string]bool),
 		ourLocks:     make(map[string]*refLock),
 		theirLocks:   make(map[string]*refLock),
@@ -166,10 +169,26 @@ func newLockVerifier(m tq.Manifest) *lockVerifier {
 
 	// Do not check locks for standalone transfer, because there is no LFS
 	// server to ask.
-	if m.IsStandaloneTransfer() {
+	manifest := m.Upgrade()
+	if manifest.IsStandaloneTransfer() {
 		lv.verifyState = verifyStateDisabled
 	} else {
-		lv.verifyState = getVerifyStateFor(lv.endpoint.Url)
+		if manifest.UsesPureSSH() {
+			if sshURL, err := url.Parse(endpoint.OriginalUrl); err == nil && sshURL.Host != "" {
+				if sshURL.User != nil {
+					sshURL.User = url.User(sshURL.User.Username())
+				}
+				sshURL.RawQuery, sshURL.Fragment, sshURL.ForceQuery = "", "", false
+				lv.configURL = sshURL.String()
+				key := "lfs." + lv.configURL + ".locksverify"
+				lv.configKey = "'" + strings.ReplaceAll(key, "'", "'\\''") + "'"
+			}
+		}
+		if lv.configURL == endpoint.Url {
+			lv.verifyState = getVerifyStateFor(lv.configURL)
+		} else {
+			lv.verifyState = getVerifyStateFor(lv.configURL, endpoint.Url)
+		}
 	}
 
 	return lv
@@ -232,13 +251,18 @@ func (r *refLock) Add(ref *git.Ref, l locking.Lock) error {
 // getVerifyStateFor returns whether or not lock verification is enabled for the
 // given url. If no state has been explicitly set, an "unknown" state will be
 // returned instead.
-func getVerifyStateFor(rawurl string) verifyState {
+func getVerifyStateFor(rawurl string, fallbackURLs ...string) verifyState {
 	uc := config.NewURLConfig(cfg.Git)
 
-	v, ok := uc.Get("lfs", rawurl, "locksverify")
+	v, ok := uc.Get("lfs", rawurl, "locksverify", fallbackURLs...)
 	if !ok {
 		if supportsLockingAPI(rawurl) {
 			return verifyStateEnabled
+		}
+		for _, fallbackURL := range fallbackURLs {
+			if supportsLockingAPI(fallbackURL) {
+				return verifyStateEnabled
+			}
 		}
 		return verifyStateUnknown
 	}
