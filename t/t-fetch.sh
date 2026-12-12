@@ -903,6 +903,30 @@ begin_test "fetch with invalid ref"
 )
 end_test
 
+begin_test "fetch rejects revision ranges and exclusions without --all"
+(
+  set -e
+  clone_repo "t-fetch" range-clone
+  rm -rf .git/lfs/objects
+
+  # Without --all each argument names a single revision whose tree is
+  # scanned, so ranges and exclusions must be rejected before any objects
+  # are fetched, from both the command line and --stdin.
+  git lfs fetch origin main..newbranch >fetch.log 2>&1 && exit 1
+  grep "Invalid ref argument \"main..newbranch\"" fetch.log
+  grep "require --all" fetch.log
+  refute_local_object "$b_oid"
+
+  git lfs fetch origin newbranch ^main >fetch.log 2>&1 && exit 1
+  grep "Invalid ref argument \"^main\"" fetch.log
+  refute_local_object "$b_oid"
+
+  printf 'origin/newbranch\n^origin/main\n' | git lfs fetch --stdin origin >fetch.log 2>&1 && exit 1
+  grep "Invalid ref argument \"^origin/main\"" fetch.log
+  refute_local_object "$b_oid"
+)
+end_test
+
 begin_test "fetch with invalid remote"
 (
   set -e

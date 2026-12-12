@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,6 +90,18 @@ func getIncludeExcludeArgs(cmd *cobra.Command) (include, exclude *string) {
 	return
 }
 
+// checkFetchRefArgument rejects revision arguments that name a range or an
+// exclusion when "git lfs fetch" runs without --all.  Each argument in that
+// mode names a single revision whose tree is scanned, so these forms cannot
+// be honored: "git rev-parse" resolves "A..B" to "^A B", which would
+// otherwise be scanned as an exclusion (and fail) or select the wrong tree.
+// With --all, exclusions are handled by the history scan instead.
+func checkFetchRefArgument(arg string) {
+	if strings.HasPrefix(arg, "^") || strings.Contains(arg, "..") {
+		Exit(tr.Tr.Get("Invalid ref argument %q: revision ranges and exclusions require --all", arg))
+	}
+}
+
 func fetchCommand(cmd *cobra.Command, args []string) {
 	setupRepository()
 
@@ -110,6 +123,9 @@ func fetchCommand(cmd *cobra.Command, args []string) {
 		for scanner.Scan() {
 			line := scanner.Text()
 			if line != "" {
+				if !fetchAllArg {
+					checkFetchRefArgument(line)
+				}
 				ref, err := git.ResolveRef(line)
 				if err != nil {
 					Panic(err, tr.Tr.Get("Invalid ref argument: %v", line))
@@ -121,6 +137,11 @@ func fetchCommand(cmd *cobra.Command, args []string) {
 			ExitWithError(errors.Wrap(err, tr.Tr.Get("Error reading from stdin:")))
 		}
 	} else if len(args) > 1 {
+		if !fetchAllArg {
+			for _, arg := range args[1:] {
+				checkFetchRefArgument(arg)
+			}
+		}
 		resolvedrefs, err := git.ResolveRefs(args[1:])
 		if err != nil {
 			Panic(err, tr.Tr.Get("Invalid ref argument: %v", args[1:]))
