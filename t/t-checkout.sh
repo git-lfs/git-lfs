@@ -1147,6 +1147,36 @@ begin_test "checkout: sparse with partial clone and sparse index"
 )
 end_test
 
+begin_test "checkout: update-index does not refresh the whole index"
+(
+  set -e
+
+  reponame="checkout-update-index-no-refresh"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track "*.dat"
+
+  contents="abc"
+  printf "%s" "$contents" >a.dat
+  git add .gitattributes a.dat
+  git commit -m "initial commit"
+
+  rm -f a.dat
+  GIT_TRACE=1 git lfs checkout 2>&1 | tee checkout.log
+
+  [ "$contents" = "$(cat a.dat)" ]
+
+  # The paths are named on stdin, so update-index can skip the whole-repository
+  # refresh that --refresh performs before it reads them.
+  grep "git update-index" checkout.log
+  grep "git update-index.*--refresh" checkout.log && exit 1
+
+  rm -f clone.log checkout.log
+  assert_clean_status
+)
+end_test
+
 begin_test "checkout: pointer extension"
 (
   set -e
