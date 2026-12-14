@@ -67,7 +67,8 @@ var (
 		"object-authenticated", "storage-upload-retry", "storage-upload-retry-later", "storage-upload-retry-later-no-header", "unknown-oid",
 		"storage-download-corrupt",
 		"storage-download-retry-later", "storage-download-retry-later-no-header", "storage-download-retry",
-		"storage-download-retry-range", "storage-download-retry-range-rejected", "storage-download-retry-no-invalid-range",
+		"storage-download-retry-range", "storage-download-retry-range-rejected",
+		"storage-download-retry-range-ignored", "storage-download-retry-range-ignored-gzip", "storage-download-retry-no-invalid-range",
 		"storage-download-encoding-gzip", "storage-download-encoding-zstd", "storage-download-encoding-zstd-retry-range",
 		"storage-download-encoding-zstd-1", "storage-download-encoding-zstd-2", "storage-download-encoding-zstd-3",
 		"send-verify-action", "send-deprecated-links", "redirect-storage-upload", "batch-hash-algo-empty", "batch-hash-algo-invalid",
@@ -932,6 +933,14 @@ func storageHandler(w http.ResponseWriter, r *http.Request) {
 					// Second attempt (without range header) is fallback, complete successfully
 					byteLimit = len(oidHandlers[oid]) / 2
 					storageDownloadRetryRangeRejectedAttempts++
+				}
+			case "storage-download-retry-range-ignored", "storage-download-retry-range-ignored-gzip":
+				// Interrupt the initial download, then ignore the Range
+				// header on the retry and return the entire object with 200.
+				if r.Header.Get("Range") == "" {
+					byteLimit = len(by) / 2
+				} else if oidHandlers[oid] == "storage-download-retry-range-ignored-gzip" {
+					compress = true
 				}
 			case "storage-download-retry-no-invalid-range":
 				// Resume if header includes range

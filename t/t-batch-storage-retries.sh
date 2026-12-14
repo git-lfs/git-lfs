@@ -177,6 +177,48 @@ begin_test "batch storage HTTP download retries after Range header rejected"
 )
 end_test
 
+for encoding in identity gzip; do
+  begin_test "batch storage HTTP download retries after Range header ignored ($encoding)"
+  (
+    set -e
+
+    reponame="batch-storage-download-retry-range-ignored-$encoding"
+    setup_remote_repo "$reponame"
+    clone_repo "$reponame" "$reponame"
+
+    git lfs track "*.dat"
+    contents="storage-download-retry-range-ignored"
+    if [ "$encoding" = gzip ]; then
+      contents="$contents-gzip"
+    fi
+    contents_oid=$(calc_oid "$contents")
+    printf "%s" "$contents" > a.dat
+    git add .gitattributes a.dat
+    git commit -m "add a.dat"
+    git push origin main
+    assert_server_object "$reponame" "$contents_oid"
+
+    # The server interrupts the first download halfway.  On the retry it
+    # returns the full object instead of the requested range.  The client
+    # must discard the partial file's contents and hash before writing it.
+    rm -rf .git/lfs/objects
+    GIT_TRACE=1 GIT_CURL_VERBOSE=1 git lfs fetch --all 2>&1 | tee fetch.log
+    if [ "0" -ne "${PIPESTATUS[0]}" ]; then
+      echo >&2 "fatal: expected 'git lfs fetch --all' to succeed ..."
+      exit 1
+    fi
+
+    grep "Range: bytes=$((${#contents} / 2))-$((${#contents} - 1))" fetch.log
+    grep "xfer: failed to resume download for .*$contents_oid.*expected status code 206, received 200" fetch.log
+    if [ "$encoding" = gzip ]; then
+      grep -i "Content-Encoding: gzip" fetch.log
+    fi
+    assert_local_object "$contents_oid" "${#contents}"
+    [ "$contents_oid" = "$(calc_oid_file "$(local_object_path "$contents_oid")")" ]
+  )
+  end_test
+done
+
 begin_test "batch storage HTTP download retries without invalid Range header"
 (
   set -e

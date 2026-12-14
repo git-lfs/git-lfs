@@ -1,6 +1,7 @@
 package tq
 
 import (
+	"compress/gzip"
 	"fmt"
 	"hash"
 	"io"
@@ -202,6 +203,8 @@ func (a *basicDownloadAdapter) download(context *basicDownloadAdapterWorkerConte
 
 	defer res.Body.Close()
 
+	fullResponseToRange := fromByte > 0 && res.StatusCode == http.StatusOK
+
 	// Range request must return 206 & content range to confirm
 	if fromByte > 0 {
 		rangeRequestOk := false
@@ -260,10 +263,23 @@ func (a *basicDownloadAdapter) download(context *basicDownloadAdapterWorkerConte
 		authOkFunc()
 	}
 
-	// Handle Content-Encoding decompression for zstd
-	// (gzip is handled automatically by Go's http client when we don't set Accept-Encoding)
 	var bodyReader io.Reader = res.Body
-	if strings.ToLower(res.Header.Get("Content-Encoding")) == "zstd" {
+	switch strings.ToLower(res.Header.Get("Content-Encoding")) {
+	case "gzip":
+		// Go's HTTP transport does not automatically decompress gzip
+		// when the request includes Range. Decode the full response
+		// before writing and hashing it after an ignored range.
+		if fullResponseToRange {
+			reader, err := gzip.NewReader(res.Body)
+			if err != nil {
+				return errors.Wrap(err, tr.Tr.Get("failed to create gzip decompressor"))
+			}
+			defer reader.Close()
+			bodyReader = reader
+			// The response length describes the compressed body.
+			res.ContentLength = -1
+		}
+	case "zstd":
 		zstdDecoder := context.zstdDecoder
 		if zstdDecoder == nil {
 			zstdDecoder, err := zstd.NewReader(res.Body, zstd.WithDecoderConcurrency(1))
