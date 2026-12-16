@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 
 	"github.com/git-lfs/git-lfs/v3/errors"
 	"github.com/git-lfs/git-lfs/v3/git"
@@ -137,6 +138,12 @@ func unlockCommand(cmd *cobra.Command, args []string) {
 }
 
 func unlockAbortIfFileModified(path string) error {
+	// Paths from lockPath() and the lock cache are relative to the working
+	// tree root, not the current directory; resolve them so the status
+	// check looks at the right file when run from a subdirectory.
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(cfg.LocalWorkingDir(), path)
+	}
 	modified, err := git.IsFileModified(path)
 
 	if err != nil {

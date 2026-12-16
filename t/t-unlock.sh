@@ -673,6 +673,44 @@ begin_test "unlocking a lock with ambiguous arguments"
 )
 end_test
 
+begin_test "unlocking a lock while uncommitted from a subdirectory"
+(
+  set -e
+
+  reponame="unlock_modified_subdir"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track --lockable "*.dat"
+  mkdir sub
+  echo "sub contents" > sub/mod.dat
+  git add .gitattributes sub/mod.dat
+  git commit -m 'add lockable file in subdirectory'
+  git push origin main
+
+  git lfs lock --json "sub/mod.dat" | tee lock.log
+
+  id=$(assert_lock lock.log sub/mod.dat)
+  assert_server_lock "$reponame" "$id"
+
+  echo "modified" >> sub/mod.dat
+
+  cd sub
+
+  git lfs unlock "mod.dat" 2>&1 | tee ../unlock.log
+  [ ${PIPESTATUS[0]} -ne "0" ]
+
+  grep "Cannot unlock file with uncommitted changes" ../unlock.log
+
+  assert_server_lock "$reponame" "$id"
+
+  # should allow after discard
+  git checkout mod.dat
+  git lfs unlock "mod.dat" 2>&1 | tee ../unlock.log
+  refute_server_lock "$reponame" "$id"
+)
+end_test
+
 begin_test "unlocking a lock while uncommitted with --force"
 (
   set -e
