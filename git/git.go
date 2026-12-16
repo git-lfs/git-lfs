@@ -1599,17 +1599,49 @@ func GetFilesChanged(from, to string) ([]string, error) {
 	return files, err
 }
 
-// IsFileModified returns whether the filepath specified is modified according
+// IsFileModified returns whether the path specified is modified according
 // to `git status`. A file is modified if it has uncommitted changes in the
 // working copy or the index. This includes being untracked.
-func IsFileModified(filepath string) (bool, error) {
+//
+// The path may be relative to the current working directory or absolute.
+// `git status` interprets a relative pathspec against the current directory
+// but always reports paths relative to the working tree root, so the path
+// is resolved against the current directory and made relative to the root
+// before it is compared with the reported paths.
+func IsFileModified(path string) (bool, error) {
+	root, err := RootDir()
+	if err != nil {
+		return false, err
+	}
+	abs := path
+	if !filepath.IsAbs(abs) {
+		wd, err := tools.Getwd()
+		if err != nil {
+			return false, err
+		}
+		abs = filepath.Join(wd, path)
+	}
+	// RootDir() resolves symlinks (e.g. /var -> /private/var on macOS), so
+	// canonicalize the resolved path the same way before making it relative;
+	// the temporary directories used by the tests live under such a symlink.
+	// A missing file has nothing to resolve; keep the joined path so the
+	// comparison still names the right (absent) file and `git status` can
+	// report its deletion.
+	if canon, err := tools.CanonicalizeSystemPath(abs); err == nil {
+		abs = canon
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		return false, err
+	}
+	relPath := filepath.ToSlash(rel)
 
 	args := []string{
 		"-c", "core.quotepath=false", // handle special chars in filenames
 		"status",
 		"--porcelain",
 		"--", // separator in case filename ambiguous
-		filepath,
+		abs,
 	}
 	cmd, err := git(args...)
 	if err != nil {
@@ -1629,7 +1661,7 @@ func IsFileModified(filepath string) (bool, error) {
 		// Where <I> = index status, <W> = working copy status
 		if len(line) > 3 {
 			// Double-check even though should be only match
-			if strings.TrimSpace(line[3:]) == filepath {
+			if strings.TrimSpace(line[3:]) == relPath {
 				matched = true
 				// keep consuming output to exit cleanly
 				// will typically fall straight through anyway due to 1 line output

@@ -617,6 +617,62 @@ func TestGetTrackedFiles(t *testing.T) {
 
 }
 
+func TestIsFileModifiedFromSubdirectory(t *testing.T) {
+	repo := test.NewRepo(t)
+	repo.Pushd()
+	defer func() {
+		repo.Popd()
+		repo.Cleanup()
+	}()
+
+	inputs := []*test.CommitInput{
+		{ // 0
+			Files: []*test.FileInput{
+				{Filename: "sub/file.txt", Size: 20},
+				{Filename: "root.txt", Size: 20},
+			},
+		},
+	}
+	repo.AddCommits(inputs)
+
+	// Unmodified files are not reported as modified from either directory.
+	modified, err := IsFileModified("sub/file.txt")
+	assert.Nil(t, err)
+	assert.False(t, modified)
+
+	os.WriteFile("sub/file.txt", []byte("Modifications"), 0644)
+
+	// From the repository root the relative path already matches the
+	// root-relative paths `git status` reports.
+	modified, err = IsFileModified("sub/file.txt")
+	assert.Nil(t, err)
+	assert.True(t, modified)
+
+	// From a subdirectory the same path is relative to that directory,
+	// while `git status` still reports "sub/file.txt".
+	os.Chdir("sub")
+	modified, err = IsFileModified("file.txt")
+	assert.Nil(t, err)
+	assert.True(t, modified)
+
+	// An absolute path works from the subdirectory as well.
+	modified, err = IsFileModified(filepath.Join(repo.Path, "sub", "file.txt"))
+	assert.Nil(t, err)
+	assert.True(t, modified)
+
+	// An untracked file counts as modified from the subdirectory too.
+	os.WriteFile("untracked.txt", []byte("New file"), 0644)
+	modified, err = IsFileModified("untracked.txt")
+	assert.Nil(t, err)
+	assert.True(t, modified)
+
+	// A clean file elsewhere in the tree stays unmodified.
+	modified, err = IsFileModified("../root.txt")
+	assert.Nil(t, err)
+	assert.False(t, modified)
+	os.Chdir("..")
+}
+
 func TestLocalRefs(t *testing.T) {
 	repo := test.NewRepo(t)
 	repo.Pushd()
