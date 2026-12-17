@@ -60,3 +60,26 @@ begin_test "ext"
   [ "$actual" = "$expected" ]
 )
 end_test
+
+begin_test "empty files bypass clean extensions"
+(
+  set -e
+
+  mkdir empty-ext
+  cd empty-ext
+  git init
+  git config lfs.extension.gzip.clean "gzip -n -c"
+  git config lfs.extension.gzip.smudge "gzip -d"
+  git config lfs.extension.gzip.priority 0
+  git lfs track "*.dat"
+
+  touch empty.dat
+  printf '%s' "nonempty data" > nonempty.dat
+  git add .gitattributes empty.dat nonempty.dat
+  git commit -m "Add empty and nonempty files"
+
+  git cat-file -s HEAD:empty.dat | grep -x 0
+  git cat-file -p HEAD:nonempty.dat | grep '^ext-0-gzip sha256:'
+  [ -z "$(git status --porcelain)" ]
+)
+end_test

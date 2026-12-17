@@ -296,16 +296,17 @@ func (infile *FileInput) writeLFSPointer(repo *Repo, inputData io.Reader) (*lfs.
 		return nil, errors.Wrap(err, "creating pointer file")
 	}
 
-	// this only created the temp file, move to final location
-	tmpfile := cleaned.Filename
-	mediafile, err := repo.fs.ObjectPath(cleaned.Oid)
-	if err != nil {
-		return nil, errors.Wrap(err, "local media path")
-	}
+	if cleaned.Filename != "" {
+		// this only created the temp file, move to final location
+		mediafile, err := repo.fs.ObjectPath(cleaned.Oid)
+		if err != nil {
+			return nil, errors.Wrap(err, "local media path")
+		}
 
-	if _, err := os.Stat(mediafile); err != nil {
-		if err := os.Rename(tmpfile, mediafile); err != nil {
-			return nil, err
+		if _, err := os.Stat(mediafile); err != nil {
+			if err := os.Rename(cleaned.Filename, mediafile); err != nil {
+				return nil, err
+			}
 		}
 	}
 
