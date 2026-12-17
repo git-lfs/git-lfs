@@ -335,7 +335,7 @@ func getHistoryRewriter(cmd *cobra.Command, db *gitobj.ObjectDatabase, l *tasklo
 }
 
 func ensureWorkingCopyClean(in io.Reader, out io.Writer) {
-	dirty, err := git.IsWorkingCopyDirty()
+	dirty, err := git.IsWorkingCopyDirtyWithUntracked()
 	if err != nil {
 		ExitWithError(errors.Wrap(err,
 			tr.Tr.Get("Could not determine if working copy is dirty")))
