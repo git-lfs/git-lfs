@@ -9,8 +9,10 @@ import (
 	"github.com/git-lfs/git-lfs/v3/filepathfilter"
 	"github.com/git-lfs/git-lfs/v3/git"
 	"github.com/git-lfs/git-lfs/v3/git/gitattr"
+	"github.com/git-lfs/git-lfs/v3/subprocess"
 	"github.com/git-lfs/git-lfs/v3/tools"
 	"github.com/git-lfs/git-lfs/v3/tr"
+	"github.com/rubyist/tracerx"
 )
 
 // GetLockablePatterns returns a list of patterns in .gitattributes which are
@@ -18,12 +20,6 @@ import (
 func (c *Client) GetLockablePatterns() []string {
 	c.ensureLockablesLoaded()
 	return c.lockablePatterns
-}
-
-// getLockableFilter returns the internal filter used to check if a file is lockable
-func (c *Client) getLockableFilter() *filepathfilter.Filter {
-	c.ensureLockablesLoaded()
-	return c.lockableFilter
 }
 
 func (c *Client) ensureLockablesLoaded() {
@@ -47,15 +43,51 @@ func (c *Client) refreshLockablePatterns() {
 			c.lockablePatterns = append(c.lockablePatterns, filepath.ToSlash(p.Path))
 		}
 	}
-	c.lockableFilter = filepathfilter.New(c.lockablePatterns, nil, filepathfilter.GitAttributes, c.cfg.Git, filepathfilter.DefaultValue(false))
 }
 
 // IsFileLockable returns whether a specific file path is marked as Lockable,
 // ie has the 'lockable' attribute in .gitattributes
-// Lockable patterns are cached once for performance, unless you call RefreshLockablePatterns
 // path should be relative to repository root
 func (c *Client) IsFileLockable(path string) bool {
-	return c.getLockableFilter().Allows(path)
+	files, err := c.lockableFiles([]string{path})
+	if err != nil {
+		tracerx.Printf("Error checking lockable attribute: %v", err)
+	}
+	return len(files) > 0
+}
+
+func (c *Client) lockableFiles(files []string) ([]string, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+
+	cmd, err := subprocess.ExecCommand("git", "check-attr", "-z", "--stdin", gitattr.LockableAttrib)
+	if err != nil {
+		return nil, err
+	}
+	cmd.Dir = c.LocalWorkingDir
+
+	var input strings.Builder
+	for _, file := range files {
+		input.WriteString(filepath.ToSlash(file))
+		input.WriteByte(0)
+	}
+	cmd.Stdin = strings.NewReader(input.String())
+
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+
+	var lockable []string
+	fields := strings.Split(string(output), "\x00")
+	for i := 0; i+2 < len(fields); i += 3 {
+		switch fields[i+2] {
+		case "set", "true":
+			lockable = append(lockable, fields[i])
+		}
+	}
+	return lockable, nil
 }
 
 // FixAllLockableFileWriteFlags recursively scans the repo looking for files which
@@ -66,7 +98,16 @@ func (c *Client) IsFileLockable(path string) bool {
 // This function can be used after a clone or checkout to ensure that file
 // state correctly reflects the locking state
 func (c *Client) FixAllLockableFileWriteFlags() error {
-	return c.fixFileWriteFlags(c.LocalWorkingDir, c.LocalWorkingDir, c.getLockableFilter(), nil)
+	lsFiles, err := git.NewLsFiles(c.LocalWorkingDir, !c.ModifyIgnoredFiles, false)
+	if err != nil {
+		return err
+	}
+
+	files := make([]string, 0, len(lsFiles.Files))
+	for file := range lsFiles.Files {
+		files = append(files, file)
+	}
+	return c.FixLockableFileWriteFlags(files)
 }
 
 // FixFileWriteFlagsInDir scans dir (which can either be a relative dir
@@ -119,7 +160,8 @@ func (c *Client) fixFileWriteFlags(absPath, workingDir string, lockable, unlocka
 	}
 
 	for f := range lsFiles.Files {
-		err = c.fixSingleFileWriteFlags(f, lockable, unlockable)
+		f = filepath.ToSlash(f)
+		err = c.fixSingleFileWriteFlags(f, lockable != nil && lockable.Allows(f), unlockable != nil && unlockable.Allows(f))
 		if err != nil {
 			return err
 		}
@@ -142,9 +184,14 @@ func (c *Client) FixLockableFileWriteFlags(files []string) error {
 		return nil
 	}
 
+	lockable, err := c.lockableFiles(files)
+	if err != nil {
+		return err
+	}
+
 	var multiErr error
-	for _, f := range files {
-		err := c.fixSingleFileWriteFlags(f, c.getLockableFilter(), nil)
+	for _, f := range lockable {
+		err := c.fixSingleFileWriteFlags(f, true, false)
 		if err != nil {
 			multiErr = errors.Join(multiErr, err)
 		}
@@ -154,34 +201,13 @@ func (c *Client) FixLockableFileWriteFlags(files []string) error {
 }
 
 // fixSingleFileWriteFlags fixes write flags on a single file
-// If lockablePatterns is non-nil, then any file matching those patterns will be
-// checked to see if it is currently locked by the current committer, and if so
-// it will be writeable, and if not locked it will be read-only.
-// If unlockablePatterns is non-nil, then any file matching those patterns will
-// be made writeable if it is not already. This can be used to reset files to
-// writeable when their 'lockable' attribute is turned off.
-func (c *Client) fixSingleFileWriteFlags(file string, lockable, unlockable *filepathfilter.Filter) error {
-	// Convert to git-style forward slash separators if necessary
-	// Necessary to match attributes
-	if filepath.Separator == '\\' {
-		file = strings.Replace(file, "\\", "/", -1)
+func (c *Client) fixSingleFileWriteFlags(file string, lockable, unlockable bool) error {
+	if !lockable && !unlockable {
+		return nil
 	}
-	if lockable != nil && lockable.Allows(file) {
-		// Lockable files are writeable only if they're currently locked
-		err := tools.SetFileWriteFlag(file, c.IsFileLockedByCurrentCommitter(file))
-		// Ignore not exist errors
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-	} else if unlockable != nil && unlockable.Allows(file) {
-		// Unlockable files are always writeable
-		// We only check files which match the incoming patterns to avoid
-		// checking every file in the system all the time, and only do it
-		// when a file has had its lockable attribute removed
-		err := tools.SetFileWriteFlag(file, true)
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
+	err := tools.SetFileWriteFlag(file, !lockable || c.IsFileLockedByCurrentCommitter(file))
+	if os.IsNotExist(err) {
+		return nil
 	}
-	return nil
+	return err
 }

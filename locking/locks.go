@@ -11,7 +11,6 @@ import (
 
 	"github.com/git-lfs/git-lfs/v3/config"
 	"github.com/git-lfs/git-lfs/v3/errors"
-	"github.com/git-lfs/git-lfs/v3/filepathfilter"
 	"github.com/git-lfs/git-lfs/v3/git"
 	"github.com/git-lfs/git-lfs/v3/lfsapi"
 	"github.com/git-lfs/git-lfs/v3/tools"
@@ -48,7 +47,6 @@ type Client struct {
 	cfg       *config.Configuration
 
 	lockablePatterns []string
-	lockableFilter   *filepathfilter.Filter
 	lockableMutex    sync.Mutex
 
 	LocalWorkingDir          string
