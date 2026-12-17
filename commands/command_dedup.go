@@ -102,7 +102,9 @@ func dedupCommand(cmd *cobra.Command, args []string) {
 }
 
 // dedup executes
-// Precondition: working tree MUST clean. We can replace working tree files from mediafile safely.
+// Precondition: working tree MUST be clean of changes to tracked files.
+// We can replace tracked working tree files from mediafile safely; untracked
+// files are never scanned or modified.
 func dedup(p *lfs.WrappedPointer) (success bool, err error) {
 	// PRECONDITION, check ofs object exists or skip this file.
 	if !cfg.LFSObjectExists(p.Oid, p.Size) { // Not exists,
