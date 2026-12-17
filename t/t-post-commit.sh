@@ -75,6 +75,31 @@ begin_test "post-commit (locked file outside of LFS)"
 )
 end_test
 
+begin_test "post-commit respects lockable attribute overrides"
+(
+  set -e
+
+  mkdir post-commit-overrides
+  cd post-commit-overrides
+  git init
+  git lfs install --local
+
+  printf '%s\n' '*.dat lockable' '"not lockable.dat" !lockable' \
+    '*.excluded.dat -lockable' 'again.excluded.dat lockable' > .gitattributes
+  git add .gitattributes
+  git commit -m "Set lockable attributes"
+
+  touch lockable.dat "not lockable.dat" file.excluded.dat again.excluded.dat
+  git add -- *.dat
+  git commit -m "Add files with different lockable attributes"
+
+  refute_file_writeable lockable.dat
+  assert_file_writeable "not lockable.dat"
+  assert_file_writeable file.excluded.dat
+  refute_file_writeable again.excluded.dat
+)
+end_test
+
 begin_test "post-commit does not enter submodules"
 (
   set -e
