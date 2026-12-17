@@ -351,6 +351,46 @@ begin_test "prune keep unpushed"
 )
 end_test
 
+begin_test "prune keeps objects introduced by unpushed merges"
+(
+  set -e
+
+  reponame="prune-keep-unpushed-merge"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track "*.dat"
+  git add .gitattributes
+  git commit -m "Track LFS files"
+  git push origin main
+  git config lfs.fetchrecentrefsdays 0
+  git config lfs.fetchrecentcommitsdays 0
+  git config lfs.pruneoffsetdays 0
+  git config log.diffMerges combined
+
+  git checkout -b side
+  git commit --allow-empty -m "Make a side branch"
+  git checkout main
+  git merge --no-ff --no-commit side
+  content="Added by the merge"
+  oid=$(calc_oid "$content")
+  printf '%s' "$content" > merge.dat
+  git add merge.dat
+  git commit -m "Merge side and add an LFS object"
+  git rm merge.dat
+  git commit -m "Remove the merged file from HEAD"
+
+  assert_local_object "$oid" "${#content}"
+  git lfs prune
+  assert_local_object "$oid" "${#content}"
+
+  git push origin main
+  git lfs prune
+  refute_local_object "$oid"
+  assert_server_object "$reponame" "$oid"
+)
+end_test
+
 begin_test "prune keep recent"
 (
   set -e
