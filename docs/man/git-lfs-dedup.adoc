@@ -26,6 +26,10 @@ contents before they are written to the Git LFS storage directory, and
 therefore the working tree files should not be copy-on-write clones of
 the LFS object files.
 
+The command exits without success if any tracked file has uncommitted
+changes in the working tree or the index. Untracked files do not prevent
+the command from running, and are never modified by it.
+
 == OPTIONS
 
 `-t`::

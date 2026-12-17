@@ -872,3 +872,47 @@ func TestIsZeroObjectID(t *testing.T) {
 	assert.Equal(t, IsZeroObjectID("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"), false)
 	assert.Equal(t, IsZeroObjectID("473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"), false)
 }
+
+func TestIsWorkingCopyDirtyIgnoresUntracked(t *testing.T) {
+	repo := test.NewRepo(t)
+	repo.Pushd()
+	defer func() {
+		repo.Popd()
+		repo.Cleanup()
+	}()
+
+	repo.AddCommits([]*test.CommitInput{
+		{
+			Files: []*test.FileInput{
+				{Filename: "tracked.txt", Size: 20},
+			},
+		},
+	})
+
+	dirty, err := IsWorkingCopyDirty()
+	assert.NoError(t, err)
+	assert.False(t, dirty)
+
+	// An untracked file does not make the working copy dirty for
+	// IsWorkingCopyDirty, but does for IsWorkingCopyDirtyWithUntracked.
+	assert.NoError(t, os.WriteFile("untracked.txt", []byte("untracked"), 0644))
+
+	dirty, err = IsWorkingCopyDirty()
+	assert.NoError(t, err)
+	assert.False(t, dirty)
+
+	dirty, err = IsWorkingCopyDirtyWithUntracked()
+	assert.NoError(t, err)
+	assert.True(t, dirty)
+
+	// A modification to a tracked file makes both report dirty.
+	assert.NoError(t, os.WriteFile("tracked.txt", []byte("modified contents"), 0644))
+
+	dirty, err = IsWorkingCopyDirty()
+	assert.NoError(t, err)
+	assert.True(t, dirty)
+
+	dirty, err = IsWorkingCopyDirtyWithUntracked()
+	assert.NoError(t, err)
+	assert.True(t, dirty)
+}

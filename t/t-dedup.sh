@@ -105,3 +105,39 @@ begin_test "dedup dirty workdir"
   echo "$result" | grep 'Working tree is dirty. Please commit or reset your change.'
 )
 end_test
+
+begin_test "dedup untracked workdir"
+(
+  set -e
+
+  reponame="dedup_untracked_workdir"
+  git init $reponame
+  cd $reponame
+
+  git lfs track "*.dat"
+  echo "test data" > a.dat
+  git add .gitattributes a.dat
+  git commit -m "first commit"
+
+  # An untracked file must not prevent de-duplication.
+  echo "untracked data" > untracked.txt
+
+  # DO
+  result=$(git lfs dedup 2>&1) && true
+  if ( echo $result | grep "This system does not support de-duplication." ); then
+    exit
+  fi
+
+  # VERIFY: de-duplication succeeds and the untracked file is untouched.
+  echo "$result" | grep 'Success: a.dat'
+  [ "$(cat untracked.txt)" = "untracked data" ]
+
+  # An untracked LFS-tracked file is still untracked, and must not
+  # prevent de-duplication either.
+  echo "more untracked data" > b.dat
+
+  result=$(git lfs dedup 2>&1) && true
+  echo "$result" | grep 'Success: a.dat'
+  [ "$(cat b.dat)" = "more untracked data" ]
+)
+end_test
