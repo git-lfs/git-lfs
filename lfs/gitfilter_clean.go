@@ -1,6 +1,7 @@
 package lfs
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -27,6 +28,13 @@ func (f *GitFilter) Clean(reader io.Reader, fileName string, fileSize int64, cb 
 	var tmp *os.File
 	var exts []*PointerExtension
 	if len(extensions) > 0 {
+		reader := bufio.NewReader(reader)
+		if _, err := reader.Peek(1); err == io.EOF {
+			return &cleanedAsset{Pointer: EmptyPointer()}, nil
+		} else if err != nil {
+			return nil, err
+		}
+
 		request := &pipeRequest{"clean", reader, fileName, extensions}
 
 		var response pipeResponse
@@ -99,5 +107,8 @@ func (f *GitFilter) copyToTemp(reader io.Reader, fileSize int64, cb tools.CopyCa
 }
 
 func (a *cleanedAsset) Teardown() error {
+	if a.Filename == "" {
+		return nil
+	}
 	return os.Remove(a.Filename)
 }

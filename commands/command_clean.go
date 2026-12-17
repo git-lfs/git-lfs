@@ -50,6 +50,11 @@ func clean(gf *lfs.GitFilter, to io.Writer, from io.Reader, fileName string, fil
 		ExitWithError(errors.Wrap(err, tr.Tr.Get("Error cleaning Git LFS object")))
 	}
 
+	if cleaned.Filename == "" {
+		_, err = lfs.EncodePointer(to, cleaned.Pointer)
+		return cleaned.Pointer, err
+	}
+
 	tmpfile := cleaned.Filename
 	mediafile, err := gf.ObjectPath(cleaned.Oid)
 	if err != nil {
