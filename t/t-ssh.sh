@@ -102,6 +102,14 @@ ssh_authenticate_unavailable_test() {
   # command's arguments.
   git config lfs.sshTransfer never
 
+  # Disable transfer retries so the fallback request counts below are exact
+  # regardless of how the invalid host name fails to resolve.  With the
+  # default retry settings, resolvers that report a temporary failure (as
+  # the Go resolver does when no name server is reachable) cause the Batch
+  # API request to be retried, while resolvers that report a permanent
+  # failure do not.
+  git config lfs.transfer.maxretries 1
+
   GIT_TRACE=1 git push origin main 2>&1 | tee push.log
   [ 0 -ne "${PIPESTATUS[0]}" ]
 
