@@ -48,7 +48,13 @@ type gitscannerResult struct {
 }
 
 func scanUnpushed(cb GitScannerFoundPointer, remote string) error {
+	// Read merge diffs in the same format as ordinary diffs.
+	mergeDiffArg := "-m"
+	if git.IsGitVersionAtLeast("2.31.0") {
+		mergeDiffArg = "--diff-merges=separate"
+	}
 	logArgs := []string{
+		mergeDiffArg,
 		"--branches", "--tags", // include all locally referenced commits
 		"--not"} // but exclude everything that comes after
 
