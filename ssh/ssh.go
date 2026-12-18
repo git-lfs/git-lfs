@@ -86,7 +86,18 @@ func autodetectVariant(osEnv config.Environment, gitEnv config.Environment, base
 	return "ssh"
 }
 
-func getVariant(osEnv config.Environment, gitEnv config.Environment, basessh string) sshVariant {
+// supportsOpenSSHOptions reports whether an unrecognized SSH client accepts
+// OpenSSH options, probing it with "-G" the same way Git does since Git 2.16.
+func supportsOpenSSHOptions(sshCmd string) bool {
+	cmdArgs := tools.QuotedFields(sshCmd)
+	if len(cmdArgs) == 0 {
+		return false
+	}
+	_, err := subprocess.SimpleExec(cmdArgs[0], append(cmdArgs[1:], "-G", "exit")...)
+	return err == nil
+}
+
+func getVariant(osEnv config.Environment, gitEnv config.Environment, basessh string, sshCmd string) sshVariant {
 	variant, ok := osEnv.Get("GIT_SSH_VARIANT")
 	if !ok {
 		variant, ok = gitEnv.Get("ssh.variant")
@@ -95,7 +106,15 @@ func getVariant(osEnv config.Environment, gitEnv config.Environment, basessh str
 	if ok && !autodetect {
 		return val
 	}
-	return autodetectVariant(osEnv, gitEnv, basessh)
+	detected := autodetectVariant(osEnv, gitEnv, basessh)
+	// Like Git, probe an unrecognized client for OpenSSH option support
+	// instead of assuming it; a client that rejects "-G" gets no options.
+	// The default "ssh" is trusted without a probe, as in Git.
+	base := strings.TrimSuffix(basessh, filepath.Ext(basessh))
+	if detected == variantSSH && !strings.EqualFold(base, defaultSSHCmd) && !supportsOpenSSHOptions(sshCmd) {
+		return variantSimple
+	}
+	return detected
 }
 
 // findRuntimeDir returns a path to the runtime directory if one exists and is
@@ -139,7 +158,7 @@ func GetExeAndArgs(osEnv config.Environment, gitEnv config.Environment, meta *SS
 	}
 
 	basessh := filepath.Base(ssh)
-	variant := getVariant(osEnv, gitEnv, basessh)
+	variant := getVariant(osEnv, gitEnv, basessh, cmd)
 
 	args := make([]string, 0, 7)
 

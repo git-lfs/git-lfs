@@ -70,6 +70,13 @@ func main() {
 		offset += 1
 	}
 
+	// Accept the "-G" probe Git and Git LFS use to detect OpenSSH option
+	// support in an unrecognized SSH client.
+	checkSufficientArgs(offset)
+	if os.Args[offset] == "-G" {
+		os.Exit(0)
+	}
+
 	checkSufficientArgs(offset)
 	if masterArg, found := strings.CutPrefix(os.Args[offset], "-oControlMaster="); found {
 		var master bool
@@ -133,6 +140,12 @@ func main() {
 	checkSufficientArgs(offset)
 	if os.Args[offset] == "--" {
 		offset += 1
+	}
+
+	// Skip OpenSSH options Git passes itself, e.g. "-o SendEnv=GIT_PROTOCOL".
+	for os.Args[offset] == "-o" {
+		offset += 2
+		checkSufficientArgs(offset)
 	}
 
 	checkSufficientArgs(offset)
