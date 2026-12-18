@@ -142,6 +142,12 @@ func main() {
 		offset += 1
 	}
 
+	// Skip OpenSSH options Git passes itself, e.g. "-o SendEnv=GIT_PROTOCOL".
+	for os.Args[offset] == "-o" {
+		offset += 2
+		checkSufficientArgs(offset)
+	}
+
 	checkSufficientArgs(offset)
 	if os.Args[offset] != "git@127.0.0.1" && os.Args[offset] != "git@127.0.0.1.invalid" {
 		fmt.Fprintf(os.Stderr, "expected \"git@127.0.0.1\" or \"git@127.0.0.1.invalid\", got %q", os.Args[offset])
