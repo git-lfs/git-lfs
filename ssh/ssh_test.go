@@ -368,7 +368,7 @@ func TestSSHGetExeAndArgsTortoisePlinkCustomPortExplicitConfigOverride(t *testin
 
 func TestSSHGetExeAndArgsSshCommandPrecedence(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
-		"GIT_SSH_COMMAND": "sshcmd",
+		"GIT_SSH_COMMAND": "not-sshcmd",
 		"GIT_SSH":         "bad",
 		"GIT_SSH_VARIANT": "simple",
 	}, nil))
@@ -379,12 +379,12 @@ func TestSSHGetExeAndArgsSshCommandPrecedence(t *testing.T) {
 	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
 	exe, args = ssh.FormatArgs(exe, args, needShell)
 	assert.Equal(t, "sh", exe)
-	assert.Equal(t, []string{"-c", "sshcmd user@foo.com"}, args)
+	assert.Equal(t, []string{"-c", "not-sshcmd user@foo.com"}, args)
 }
 
 func TestSSHGetExeAndArgsSshCommandArgs(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
-		"GIT_SSH_COMMAND": "sshcmd --args 1",
+		"GIT_SSH_COMMAND": "not-sshcmd --args 1",
 		"GIT_SSH_VARIANT": "simple",
 	}, nil))
 
@@ -394,12 +394,12 @@ func TestSSHGetExeAndArgsSshCommandArgs(t *testing.T) {
 	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
 	exe, args = ssh.FormatArgs(exe, args, needShell)
 	assert.Equal(t, "sh", exe)
-	assert.Equal(t, []string{"-c", "sshcmd --args 1 user@foo.com"}, args)
+	assert.Equal(t, []string{"-c", "not-sshcmd --args 1 user@foo.com"}, args)
 }
 
 func TestSSHGetExeAndArgsSshCommandArgsWithMixedQuotes(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
-		"GIT_SSH_COMMAND": "sshcmd foo 'bar \"baz\"'",
+		"GIT_SSH_COMMAND": "not-sshcmd foo 'bar \"baz\"'",
 		"GIT_SSH_VARIANT": "simple",
 	}, nil))
 
@@ -409,12 +409,13 @@ func TestSSHGetExeAndArgsSshCommandArgsWithMixedQuotes(t *testing.T) {
 	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
 	exe, args = ssh.FormatArgs(exe, args, needShell)
 	assert.Equal(t, "sh", exe)
-	assert.Equal(t, []string{"-c", "sshcmd foo 'bar \"baz\"' user@foo.com"}, args)
+	assert.Equal(t, []string{"-c", "not-sshcmd foo 'bar \"baz\"' user@foo.com"}, args)
 }
 
 func TestSSHGetExeAndArgsSshCommandCustomPort(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
-		"GIT_SSH_COMMAND": "sshcmd",
+		"GIT_SSH_COMMAND": "not-sshcmd",
+		"GIT_SSH_VARIANT": "ssh",
 	}, nil))
 
 	meta := ssh.SSHMetadata{}
@@ -424,14 +425,14 @@ func TestSSHGetExeAndArgsSshCommandCustomPort(t *testing.T) {
 	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
 	exe, args = ssh.FormatArgs(exe, args, needShell)
 	assert.Equal(t, "sh", exe)
-	assert.Equal(t, []string{"-c", "sshcmd -p 8888 user@foo.com"}, args)
+	assert.Equal(t, []string{"-c", "not-sshcmd -p 8888 user@foo.com"}, args)
 }
 
 func TestSSHGetExeAndArgsCoreSshCommand(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
-		"GIT_SSH_COMMAND": "sshcmd --args 2",
+		"GIT_SSH_COMMAND": "not-sshcmd --args 2",
 	}, map[string]string{
-		"core.sshcommand": "sshcmd --args 1",
+		"core.sshcommand": "not-sshcmd --args 1",
 	}))
 
 	meta := ssh.SSHMetadata{}
@@ -440,12 +441,12 @@ func TestSSHGetExeAndArgsCoreSshCommand(t *testing.T) {
 	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
 	exe, args = ssh.FormatArgs(exe, args, needShell)
 	assert.Equal(t, "sh", exe)
-	assert.Equal(t, []string{"-c", "sshcmd --args 2 user@foo.com"}, args)
+	assert.Equal(t, []string{"-c", "not-sshcmd --args 2 user@foo.com"}, args)
 }
 
 func TestSSHGetExeAndArgsCoreSshCommandArgsWithMixedQuotes(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, nil, map[string]string{
-		"core.sshcommand": "sshcmd foo 'bar \"baz\"'",
+		"core.sshcommand": "not-sshcmd foo 'bar \"baz\"'",
 	}))
 
 	meta := ssh.SSHMetadata{}
@@ -454,12 +455,12 @@ func TestSSHGetExeAndArgsCoreSshCommandArgsWithMixedQuotes(t *testing.T) {
 	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
 	exe, args = ssh.FormatArgs(exe, args, needShell)
 	assert.Equal(t, "sh", exe)
-	assert.Equal(t, []string{"-c", "sshcmd foo 'bar \"baz\"' user@foo.com"}, args)
+	assert.Equal(t, []string{"-c", "not-sshcmd foo 'bar \"baz\"' user@foo.com"}, args)
 }
 
 func TestSSHGetExeAndArgsConfigVersusEnv(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, nil, map[string]string{
-		"core.sshcommand": "sshcmd --args 1",
+		"core.sshcommand": "not-sshcmd --args 1",
 	}))
 
 	meta := ssh.SSHMetadata{}
@@ -468,7 +469,7 @@ func TestSSHGetExeAndArgsConfigVersusEnv(t *testing.T) {
 	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
 	exe, args = ssh.FormatArgs(exe, args, needShell)
 	assert.Equal(t, "sh", exe)
-	assert.Equal(t, []string{"-c", "sshcmd --args 1 user@foo.com"}, args)
+	assert.Equal(t, []string{"-c", "not-sshcmd --args 1 user@foo.com"}, args)
 }
 
 func TestSSHGetExeAndArgsPlinkCommand(t *testing.T) {
@@ -539,7 +540,7 @@ func TestSSHGetExeAndArgsTortoisePlinkCommandCustomPort(t *testing.T) {
 
 func TestSSHGetLFSExeAndArgsWithCustomSSH(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
-		"GIT_SSH":         "not-ssh",
+		"GIT_SSH":         "not-sshcmd",
 		"GIT_SSH_VARIANT": "simple",
 	}, nil))
 
@@ -553,7 +554,7 @@ func TestSSHGetLFSExeAndArgsWithCustomSSH(t *testing.T) {
 	assert.Equal(t, "/repo", e.SSHMetadata.Path)
 
 	exe, args, _, _ := ssh.GetLFSExeAndArgs(cli.OSEnv(), cli.GitEnv(), &e.SSHMetadata, "git-lfs-authenticate", "download", false, "")
-	assert.Equal(t, "not-ssh", exe)
+	assert.Equal(t, "not-sshcmd", exe)
 	assert.Equal(t, []string{"-p", "12345", "git@host.com", "git-lfs-authenticate /repo download"}, args)
 }
 
@@ -576,7 +577,7 @@ func TestSSHGetLFSExeAndArgsInvalidOptionsAsHost(t *testing.T) {
 
 func TestSSHGetLFSExeAndArgsInvalidOptionsAsHostWithCustomSSH(t *testing.T) {
 	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
-		"GIT_SSH":         "not-ssh",
+		"GIT_SSH":         "not-sshcmd",
 		"GIT_SSH_VARIANT": "simple",
 	}, nil))
 
@@ -590,7 +591,7 @@ func TestSSHGetLFSExeAndArgsInvalidOptionsAsHostWithCustomSSH(t *testing.T) {
 	assert.Equal(t, "/repo", e.SSHMetadata.Path)
 
 	exe, args, _, _ := ssh.GetLFSExeAndArgs(cli.OSEnv(), cli.GitEnv(), &e.SSHMetadata, "git-lfs-authenticate", "download", false, "")
-	assert.Equal(t, "not-ssh", exe)
+	assert.Equal(t, "not-sshcmd", exe)
 	assert.Equal(t, []string{"oProxyCommand=gnome-calculator", "git-lfs-authenticate /repo download"}, args)
 }
 
@@ -650,4 +651,53 @@ func TestParseBareSSHUrl(t *testing.T) {
 	t.Logf("endpoint: %+v", e)
 	assert.Equal(t, "git@git-host.com", e.SSHMetadata.UserAndHost)
 	assert.Equal(t, "-oProxyCommand=gnome-calculator", e.SSHMetadata.Path)
+}
+
+func TestSSHGetExeAndArgsUnknownClientWithoutOpenSSHOptions(t *testing.T) {
+	// An unrecognized client that rejects "-G" (here: a command that
+	// cannot run) gets the simple variant, with no OpenSSH options.
+	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
+		"GIT_SSH": "not-sshcmd",
+	}, nil))
+
+	meta := ssh.SSHMetadata{}
+	meta.UserAndHost = "user@foo.com"
+	meta.Port = "8888"
+
+	exe, args, needShell, multiplexing, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, true, "")
+	exe, args = ssh.FormatArgs(exe, args, needShell)
+	assert.Equal(t, "not-sshcmd", exe)
+	assert.Equal(t, []string{"-p", "8888", "user@foo.com"}, args)
+	assert.False(t, multiplexing)
+}
+
+func TestSSHGetExeAndArgsUnknownClientWithOpenSSHOptions(t *testing.T) {
+	// An unrecognized client that accepts "-G" keeps the ssh variant.
+	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
+		"GIT_SSH": "true",
+	}, nil))
+
+	meta := ssh.SSHMetadata{}
+	meta.UserAndHost = "user@foo.com"
+	meta.Port = "8888"
+
+	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
+	exe, args = ssh.FormatArgs(exe, args, needShell)
+	assert.Equal(t, "true", exe)
+	assert.Equal(t, []string{"-p", "8888", "user@foo.com"}, args)
+}
+
+func TestSSHGetExeAndArgsUnknownClientHostWithOptionPrefix(t *testing.T) {
+	// The simple variant strips leading dashes from the host, like plink.
+	cli := lfshttp.NewClient(lfshttp.NewContext(nil, map[string]string{
+		"GIT_SSH": "not-sshcmd",
+	}, nil))
+
+	meta := ssh.SSHMetadata{}
+	meta.UserAndHost = "-oProxyCommand=gnome-calculator"
+
+	exe, args, needShell, _, _ := ssh.GetExeAndArgs(cli.OSEnv(), cli.GitEnv(), &meta, false, "")
+	exe, args = ssh.FormatArgs(exe, args, needShell)
+	assert.Equal(t, "not-sshcmd", exe)
+	assert.Equal(t, []string{"oProxyCommand=gnome-calculator"}, args)
 }
