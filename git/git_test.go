@@ -2,7 +2,9 @@ package git_test // to avoid import cycles
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"testing"
 	"time"
@@ -871,4 +873,42 @@ func TestIsZeroObjectID(t *testing.T) {
 	assert.Equal(t, IsZeroObjectID("000000000000000000000000000000000000000"), false)
 	assert.Equal(t, IsZeroObjectID("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"), false)
 	assert.Equal(t, IsZeroObjectID("473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"), false)
+}
+
+func TestIndexFileMode(t *testing.T) {
+	repo := test.NewRepo(t)
+	repo.Pushd()
+	defer func() {
+		repo.Popd()
+		repo.Cleanup()
+	}()
+
+	repo.AddCommits([]*test.CommitInput{
+		{
+			Files: []*test.FileInput{
+				{Filename: "plain.txt", Size: 20},
+				{Filename: "script.sh", Size: 20},
+			},
+		},
+	})
+
+	if runtime.GOOS != "windows" {
+		assert.Nil(t, os.Chmod("script.sh", 0755))
+	}
+	out, err := exec.Command("git", "add", "script.sh").CombinedOutput()
+	assert.Nil(t, err, string(out))
+
+	mode, err := IndexFileMode("plain.txt")
+	assert.Nil(t, err)
+	assert.Equal(t, "100644", mode)
+
+	if runtime.GOOS != "windows" {
+		mode, err = IndexFileMode("script.sh")
+		assert.Nil(t, err)
+		assert.Equal(t, "100755", mode)
+	}
+
+	mode, err = IndexFileMode("missing.txt")
+	assert.Nil(t, err)
+	assert.Equal(t, "", mode)
 }

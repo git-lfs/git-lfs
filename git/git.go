@@ -266,6 +266,29 @@ func DiffIndex(ref string, cached bool, refresh bool, workingDir string) (*bufio
 	return bufio.NewScanner(cmd.Stdout), nil
 }
 
+// IndexFileMode returns the octal file mode recorded for the given path in
+// the index (e.g., "100644" or "100755"), or the empty string if the path is
+// not present in the index.
+func IndexFileMode(path string) (string, error) {
+	output, err := gitNoLFSSimple("ls-files", "--stage", "-z", "--", path)
+	if err != nil {
+		return "", err
+	}
+
+	for _, entry := range strings.Split(output, "\x00") {
+		fields := strings.SplitN(entry, "\t", 2)
+		if len(fields) != 2 || fields[1] != path {
+			continue
+		}
+		info := strings.Fields(fields[0])
+		if len(info) > 0 {
+			return info[0], nil
+		}
+	}
+
+	return "", nil
+}
+
 func DiffIndexWithPaths(ref string, cached bool, paths []string) (string, error) {
 	args := []string{"diff-index"}
 	if cached {
