@@ -50,6 +50,48 @@ begin_test "list a single lock"
 )
 end_test
 
+begin_test "list locks with a repeating cursor"
+(
+  set -e
+
+  reponame="locks-list-repeat-cursor"
+  setup_remote_repo_with_file "$reponame" "a.bin"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs lock --json "a.bin" | tee lock.log
+
+  id=$(assert_lock lock.log "a.bin")
+  assert_server_lock "$reponame" "$id" "refs/heads/main"
+
+  git lfs locks --path "a.bin" | tee locks.log
+  [ 0 -eq "${PIPESTATUS[0]}" ]
+  [ 1 -eq "$(wc -l < locks.log)" ]
+  grep "a.bin" locks.log
+)
+end_test
+
+begin_test "list locks for verification with a repeating cursor"
+(
+  set -e
+
+  reponame="locks-verify-repeat-cursor"
+  setup_remote_repo_with_file "$reponame" "a.bin"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs lock --json "a.bin" | tee lock.log
+
+  id=$(assert_lock lock.log "a.bin")
+  assert_server_lock "$reponame" "$id" "refs/heads/main"
+
+  git lfs locks --verify | tee locks.log
+  [ 0 -eq "${PIPESTATUS[0]}" ]
+  [ 1 -eq "$(wc -l < locks.log)" ]
+  grep "a.bin" locks.log
+  grep "^O " locks.log
+  grep "ID:$id" locks.log
+)
+end_test
+
 begin_test "list a single lock (--remote overrides push default)"
 (
   set -e

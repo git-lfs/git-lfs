@@ -1578,9 +1578,14 @@ func locksHandler(w http.ResponseWriter, r *http.Request, repo string) {
 
 		ll := &LockList{}
 		w.Header().Set("Content-Type", "application/json")
+		cursor := r.FormValue("cursor")
+		repeatCursor := strings.HasSuffix(repo, "locks-list-repeat-cursor")
+		if repeatCursor {
+			cursor = ""
+		}
 		locks, nextCursor, err := getFilteredLocks(repo,
 			r.FormValue("path"),
-			r.FormValue("cursor"),
+			cursor,
 			r.FormValue("limit"))
 
 		if err != nil {
@@ -1588,6 +1593,9 @@ func locksHandler(w http.ResponseWriter, r *http.Request, repo string) {
 		} else {
 			ll.Locks = locks
 			ll.NextCursor = nextCursor
+			if repeatCursor {
+				ll.NextCursor = "stuck"
+			}
 		}
 
 		enc.Encode(ll)
@@ -1676,14 +1684,22 @@ func locksHandler(w http.ResponseWriter, r *http.Request, repo string) {
 				}
 			}
 
+			cursor := reqBody.Cursor
+			repeatCursor := strings.HasSuffix(repo, "locks-verify-repeat-cursor")
+			if repeatCursor {
+				cursor = ""
+			}
 			ll := &VerifiableLockList{}
 			locks, nextCursor, err := getFilteredLocks(repo, "",
-				reqBody.Cursor,
+				cursor,
 				strconv.Itoa(reqBody.Limit))
 			if err != nil {
 				ll.Message = err.Error()
 			} else {
 				ll.NextCursor = nextCursor
+				if repeatCursor {
+					ll.NextCursor = "stuck"
+				}
 
 				for _, l := range locks {
 					if strings.Contains(l.Path, "theirs") {
