@@ -224,12 +224,12 @@ func (c *Client) SearchLocks(filter map[string]string, limit int, localOnly bool
 		})
 		return locks, err
 	} else {
-		locks, err := c.searchRemoteLocks(filter, limit)
+		locks, complete, err := c.searchRemoteLocks(filter, limit)
 		if err != nil {
 			return locks, err
 		}
 
-		if len(filter) == 0 && limit == 0 {
+		if len(filter) == 0 && limit == 0 && complete {
 			err = c.writeLocksToCacheFile("remote", func(writer io.Writer) error {
 				return c.EncodeLocks(locks, writer)
 			})
@@ -264,8 +264,16 @@ func (c *Client) SearchLocksVerifiable(limit int, cached bool) (ourLocks, theirL
 			Limit: limit,
 		}
 
-		c.cache.Clear()
-
+		pager := newLockListPager()
+		updateCache := func() {
+			c.cache.Clear()
+			for _, l := range ourLocks {
+				c.cache.Add(l)
+			}
+			for _, l := range theirLocks {
+				c.cache.Add(l)
+			}
+		}
 		for {
 			list, status, err := c.client.SearchVerifiable(c.Remote, body)
 			switch status {
@@ -286,33 +294,48 @@ func (c *Client) SearchLocksVerifiable(limit int, cached bool) (ourLocks, theirL
 				return ourLocks, theirLocks, errors.New(tr.Tr.Get("server error searching locks: %s", list.Message))
 			}
 
+			newLocks := 0
 			for _, l := range list.Ours {
-				c.cache.Add(l)
+				if !pager.addLock(l) {
+					continue
+				}
+				newLocks++
 				ourLocks = append(ourLocks, l)
 				if limit > 0 && (len(ourLocks)+len(theirLocks)) >= limit {
+					updateCache()
 					return ourLocks, theirLocks, nil
 				}
 			}
 
 			for _, l := range list.Theirs {
-				c.cache.Add(l)
+				if !pager.addLock(l) {
+					continue
+				}
+				newLocks++
 				theirLocks = append(theirLocks, l)
 				if limit > 0 && (len(ourLocks)+len(theirLocks)) >= limit {
+					updateCache()
 					return ourLocks, theirLocks, nil
 				}
 			}
 
-			if list.NextCursor != "" {
-				body.Cursor = list.NextCursor
-			} else {
+			nextCursor, more, pagerErr := pager.nextCursor(list.NextCursor, newLocks)
+			if pagerErr != nil {
+				return nil, nil, pagerErr
+			}
+			if !more {
 				break
 			}
+			body.Cursor = nextCursor
 		}
 
-		if limit == 0 {
-			err = c.writeLocksToCacheFile("verifiable", func(writer io.Writer) error {
-				return c.EncodeLocksVerifiable(ourLocks, theirLocks, writer)
-			})
+		if pager.complete {
+			updateCache()
+			if limit == 0 {
+				err = c.writeLocksToCacheFile("verifiable", func(writer io.Writer) error {
+					return c.EncodeLocksVerifiable(ourLocks, theirLocks, writer)
+				})
+			}
 		}
 
 		return ourLocks, theirLocks, err
@@ -340,7 +363,7 @@ func (c *Client) searchLocalLocks(filter map[string]string, limit int) ([]Lock, 
 	return locks, nil
 }
 
-func (c *Client) searchRemoteLocks(filter map[string]string, limit int) ([]Lock, error) {
+func (c *Client) searchRemoteLocks(filter map[string]string, limit int) ([]Lock, bool, error) {
 	locks := make([]Lock, 0, limit)
 
 	apifilters := make([]lockFilter, 0, len(filter))
@@ -354,35 +377,108 @@ func (c *Client) searchRemoteLocks(filter map[string]string, limit int) ([]Lock,
 		Refspec: c.RemoteRef.Refspec(),
 	}
 
+	pager := newLockListPager()
 	for {
 		list, _, err := c.client.Search(c.Remote, query)
 		if err != nil {
-			return locks, errors.Wrap(err, tr.Tr.Get("locking"))
+			return locks, false, errors.Wrap(err, tr.Tr.Get("locking"))
 		}
 
 		if list.Message != "" {
 			if len(list.RequestID) > 0 {
 				tracerx.Printf("Server Request ID: %s", list.RequestID)
 			}
-			return locks, errors.New(tr.Tr.Get("server error searching for locks: %s", list.Message))
+			return locks, false, errors.New(tr.Tr.Get("server error searching for locks: %s", list.Message))
 		}
 
+		newLocks := 0
 		for _, l := range list.Locks {
+			if !pager.addLock(l) {
+				continue
+			}
+			newLocks++
 			locks = append(locks, l)
 			if limit > 0 && len(locks) >= limit {
 				// Exit outer loop too
-				return locks, nil
+				return locks, false, nil
 			}
 		}
 
-		if list.NextCursor != "" {
-			query.Cursor = list.NextCursor
-		} else {
+		nextCursor, more, pagerErr := pager.nextCursor(list.NextCursor, newLocks)
+		if pagerErr != nil {
+			return nil, false, pagerErr
+		}
+		if !more {
 			break
 		}
+		query.Cursor = nextCursor
 	}
 
-	return locks, nil
+	return locks, pager.complete, nil
+}
+
+// maxLockListRequests is a safety valve bounding the number of lock list
+// pages the client will request. A conforming server either clears
+// next_cursor or advances it on every page, but a broken server could
+// otherwise keep the client looping indefinitely.
+const maxLockListRequests = 1000
+
+// lockListPager tracks the cursor and lock identifiers observed while listing
+// locks so that pagination stops when a server fails to make progress.
+type lockListPager struct {
+	requests    int
+	complete    bool
+	seenCursors map[string]struct{}
+	seenLocks   map[string]struct{}
+}
+
+func newLockListPager() *lockListPager {
+	return &lockListPager{
+		seenCursors: make(map[string]struct{}),
+		seenLocks:   make(map[string]struct{}),
+	}
+}
+
+// addLock records a lock returned by the server and reports whether it had not
+// appeared on an earlier page. Locks with an ID are matched using that unique
+// identifier; locks without one cannot be reliably matched and are kept.
+func (p *lockListPager) addLock(l Lock) bool {
+	if l.Id == "" {
+		return true
+	}
+	if _, ok := p.seenLocks[l.Id]; ok {
+		return false
+	}
+	p.seenLocks[l.Id] = struct{}{}
+	return true
+}
+
+// nextCursor records that a page has been processed and reports whether
+// another request should be made with the given cursor. A repeated cursor or
+// a page without new locks ends pagination with the locks collected so far;
+// the pager's complete flag stays false so these partial results are not
+// cached. If a server keeps returning fresh cursors and new locks up to the
+// request limit, an error is returned and the caller discards the partial
+// results instead of treating them as a complete list.
+func (p *lockListPager) nextCursor(nextCursor string, newLocks int) (string, bool, error) {
+	p.requests++
+	if nextCursor == "" {
+		p.complete = true
+		return "", false, nil
+	}
+	if newLocks == 0 {
+		tracerx.Printf("locking: stopping lock list pagination because the page contained no new locks")
+		return "", false, nil
+	}
+	if _, ok := p.seenCursors[nextCursor]; ok {
+		tracerx.Printf("locking: stopping lock list pagination because next_cursor %q was already seen", nextCursor)
+		return "", false, nil
+	}
+	if p.requests >= maxLockListRequests {
+		return "", false, errors.New(tr.Tr.Get("lock list pagination exceeded %d requests", maxLockListRequests))
+	}
+	p.seenCursors[nextCursor] = struct{}{}
+	return nextCursor, true, nil
 }
 
 // lockIdFromPath makes a call to the LFS API and resolves the ID for the locked
@@ -423,7 +519,7 @@ func (c *Client) IsFileLockedByCurrentCommitter(path string) bool {
 	locks, err := c.searchLocalLocks(filter, 1)
 	if err != nil {
 		tracerx.Printf("Error searching cached locks: %s\nForcing remote search", err)
-		locks, _ = c.searchRemoteLocks(filter, 1)
+		locks, _, _ = c.searchRemoteLocks(filter, 1)
 	}
 	return len(locks) > 0
 }
