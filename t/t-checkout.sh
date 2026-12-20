@@ -1253,3 +1253,73 @@ begin_test "checkout: pointer extension with conflict"
   grep "smudge: dir1/abc.dat" "$LFSTEST_EXT_LOG"
 )
 end_test
+
+begin_test "checkout: restore executable bit for missing files"
+(
+  set -e
+
+  if [ "$IS_WINDOWS" -eq 1 ]; then
+    # Git does not track the executable bit on Windows.
+    exit 0
+  fi
+
+  reponame="checkout-restore-exec-bit"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "clone_$reponame"
+  rm -f clone.log
+
+  git config core.filemode true
+  git lfs track "*.dat"
+
+  contents="executable content"
+  contents_oid="$(calc_oid "$contents")"
+  printf "%s" "$contents" >exec.dat
+  printf "%s" "$contents" >plain.dat
+  chmod 0755 exec.dat
+
+  git add .gitattributes exec.dat plain.dat
+  git commit -m "add files"
+  git push origin main
+
+  [ "100755" = "$(git ls-tree HEAD exec.dat | awk '{print $1}')" ]
+  [ "100644" = "$(git ls-tree HEAD plain.dat | awk '{print $1}')" ]
+
+  # Delete both files from the working tree and recreate them with checkout.
+  rm exec.dat plain.dat
+  git lfs checkout
+
+  [ "$contents" = "$(cat exec.dat)" ]
+  [ "$contents" = "$(cat plain.dat)" ]
+  [ -x exec.dat ]
+  [ ! -x plain.dat ]
+  assert_clean_status
+
+  # The same should hold when only the executable file is deleted, and when
+  # a restrictive umask is in effect.
+  rm exec.dat plain.dat
+  (umask 077 && git lfs checkout)
+
+  [ "$contents" = "$(cat exec.dat)" ]
+  [ -x exec.dat ]
+  [ ! -x plain.dat ]
+  assert_clean_status
+
+  # git lfs pull should restore the executable bit as well.
+  rm exec.dat plain.dat
+  git lfs pull
+
+  [ "$contents" = "$(cat exec.dat)" ]
+  [ -x exec.dat ]
+  [ ! -x plain.dat ]
+  assert_clean_status
+
+  # With core.filemode disabled, checkout should not add executable bits.
+  git config core.filemode false
+  rm exec.dat
+  git lfs checkout
+
+  [ "$contents" = "$(cat exec.dat)" ]
+  [ ! -x exec.dat ]
+  git config core.filemode true
+)
+end_test

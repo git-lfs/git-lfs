@@ -119,7 +119,8 @@ func (c *singleCheckout) Run(p *lfs.WrappedPointer) {
 		return
 	}
 
-	if err != nil && os.IsNotExist(err) {
+	recreated := err != nil && os.IsNotExist(err)
+	if recreated {
 		if err := dirWalker.WalkAndCreate(); err != nil {
 			LoggedError(err, tr.Tr.Get("Checkout error trying to create path for %q: %s", p.Name, err))
 			return
@@ -136,9 +137,48 @@ func (c *singleCheckout) Run(p *lfs.WrappedPointer) {
 		return
 	}
 
+	if recreated && cfg.Git.Bool("core.filemode", true) {
+		// The file did not exist on disk, so SmudgeToFile() created it
+		// with default permissions and could not preserve any existing
+		// mode.  Restore the executable bit if Git records one for this
+		// path, as Git itself does when checking out a missing file.
+		// Skip this when core.filemode is false, since Git ignores the
+		// executable bit on such filesystems.
+		c.restoreExecutableBit(p.Name)
+	}
+
 	// errors are only returned when the gitIndexer is starting a new cmd
 	if err := c.gitIndexer.Add(p.Name); err != nil {
 		Panic(err, tr.Tr.Get("Could not update the index"))
+	}
+}
+
+// restoreExecutableBit sets the executable permission bits on a file which
+// checkout has just recreated, if the index records the path with mode 100755.
+// Only the executable bits are changed, following the repository's permission
+// rules for executable files (which respect umask and core.sharedRepository).
+func (c *singleCheckout) restoreExecutableBit(path string) {
+	mode, err := git.IndexFileMode(path)
+	if err != nil {
+		LoggedError(err, tr.Tr.Get("Checkout error trying to determine file mode for %q: %s", path, err))
+		return
+	}
+	if mode != "100755" {
+		return
+	}
+
+	stat, err := os.Lstat(path)
+	if err != nil || !stat.Mode().IsRegular() {
+		return
+	}
+
+	perms := cfg.RepositoryPermissions(true)
+	if stat.Mode().Perm()&perms == perms {
+		return
+	}
+
+	if err := os.Chmod(path, stat.Mode().Perm()|perms); err != nil {
+		LoggedError(err, tr.Tr.Get("Checkout error trying to restore executable bit on %q: %s", path, err))
 	}
 }
 
