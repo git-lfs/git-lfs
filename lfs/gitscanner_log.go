@@ -50,6 +50,7 @@ type gitscannerResult struct {
 func scanUnpushed(cb GitScannerFoundPointer, remote string) error {
 	logArgs := []string{
 		"--branches", "--tags", // include all locally referenced commits
+		"--exclude=refs/*", "--all", // include HEAD, which may be detached, of each worktree
 		"--not"} // but exclude everything that comes after
 
 	if len(remote) == 0 {

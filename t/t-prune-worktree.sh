@@ -225,3 +225,37 @@ begin_test "prune worktree (bare main)"
   [ "0" -eq "$(grep -c "files would be pruned" prune.log)" ]
 )
 end_test
+
+begin_test "prune worktree keep unpushed (detached HEAD)"
+(
+  set -e
+
+  # Before version 2.15.0, the "--all" option of "git log" does not
+  # include the HEAD of other worktrees.
+  ensure_git_version_isnt "$VERSION_LOWER" "2.15.0"
+
+  reponame="prune_worktree_keep_unpushed_detached"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track "*.dat"
+  printf "pushed" >file.dat
+  git add .gitattributes file.dat
+  git commit -m "pushed"
+  git push origin main
+
+  git worktree add --detach "../${reponame}_worktree"
+  pushd "../${reponame}_worktree"
+    for i in 1 2 3; do
+      printf "worktree %s" "$i" >file.dat
+      git commit -a -m "worktree $i"
+    done
+  popd
+
+  git lfs prune
+
+  for i in 1 2 3; do
+    assert_local_object "$(calc_oid "worktree $i")" 10
+  done
+)
+end_test

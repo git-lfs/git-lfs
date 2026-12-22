@@ -351,6 +351,37 @@ begin_test "prune keep unpushed"
 )
 end_test
 
+begin_test "prune keep unpushed (detached HEAD)"
+(
+  set -e
+
+  reponame="prune_keep_unpushed_detached"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track "*.dat"
+  printf "pushed 1" >file.dat
+  git add .gitattributes file.dat
+  git commit -m "pushed 1"
+  printf "pushed 2" >file.dat
+  git commit -a -m "pushed 2"
+  git push origin main
+
+  git checkout --detach
+  for i in 1 2 3; do
+    printf "head %s" "$i" >file.dat
+    git commit -a -m "head $i"
+  done
+
+  git lfs prune
+
+  for i in 1 2 3; do
+    assert_local_object "$(calc_oid "head $i")" 6
+  done
+  refute_local_object "$(calc_oid "pushed 1")"
+)
+end_test
+
 begin_test "prune keep recent"
 (
   set -e
