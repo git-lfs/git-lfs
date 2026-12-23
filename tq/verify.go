@@ -21,7 +21,9 @@ func verifyUpload(c *lfsapi.Client, remote string, t *Transfer) error {
 		return nil
 	}
 
-	req, err := http.NewRequest("POST", action.Href, nil)
+	href := verifyHref(c, action.Href)
+
+	req, err := http.NewRequest("POST", href, nil)
 	if err != nil {
 		return err
 	}
@@ -51,7 +53,7 @@ func verifyUpload(c *lfsapi.Client, remote string, t *Transfer) error {
 		if t.Authenticated {
 			res, err = c.Do(req)
 		} else {
-			res, err = c.DoWithAuth(remote, c.Endpoints.AccessFor(action.Href), req)
+			res, err = c.DoWithAuth(remote, c.Endpoints.AccessFor(href), req)
 		}
 
 		if err != nil {
@@ -62,4 +64,23 @@ func verifyUpload(c *lfsapi.Client, remote string, t *Transfer) error {
 		}
 	}
 	return err
+}
+
+// verifyHref returns the URL to which a verification request should be sent,
+// after applying any "url.*.insteadOf" and "url.*.pushInsteadOf" rules if
+// "lfs.transfer.enableHrefRewrite" is set.  As verifyUpload() always makes its
+// requests over HTTP(S), a rule which changes the URL's protocol to any other
+// is ignored.
+func verifyHref(c *lfsapi.Client, href string) string {
+	if !c.GitEnv().Bool(enableHrefRewriteKey, defaultEnableHrefRewrite) {
+		return href
+	}
+
+	// Check the rewritten URL as it was before NewEndpoint() converted it,
+	// as that method turns SSH and Git URLs into HTTP(S) ones.
+	endpoint := c.Endpoints.NewEndpoint(Upload.String(), href)
+	if !httpRE.MatchString(endpoint.OriginalUrl) {
+		return href
+	}
+	return endpoint.Url
 }

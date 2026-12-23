@@ -258,6 +258,11 @@ If set to true, this enables rewriting href of LFS objects using
 `url.*.insteadof/pushinsteadof` config. `pushinsteadof` is used only for
 uploading, and `insteadof` is used for downloading and for uploading
 when `pushinsteadof` is not set.
++
+The URLs used to verify uploaded objects are also rewritten, with the same
+order of precedence as for uploading, including when a custom transfer agent
+performs the upload. A verification URL is left unchanged if the matching
+rule would change it to a URL which does not use HTTP or HTTPS.
 * `lfs.transfer.batchSize`
 +
 The number of objects to download/upload sent in a single batch request
