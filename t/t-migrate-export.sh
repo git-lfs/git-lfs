@@ -67,7 +67,7 @@ begin_test "migrate export (case-insensitive .gitattributes)"
   git mv .gitattributes .GITATTRIBUTES
   git commit -m "change case of .gitattributes"
 
-  git lfs migrate export --include="*.txt"
+  git lfs migrate export --yes --include="*.txt"
 
   diff -u <(printf '%s\n' .gitattributes a.md a.txt) <(git ls-tree --name-only HEAD)
   diff -u <(printf '%s\n' "*.txt filter=lfs diff=lfs merge=lfs -text" \
