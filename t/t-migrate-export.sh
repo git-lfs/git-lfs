@@ -96,6 +96,44 @@ begin_test "migrate export (case-insensitive nested .gitattributes)"
 )
 end_test
 
+begin_test "migrate export (.GITATTRIBUTES with core.ignorecase=false)"
+(
+  set -e
+
+  setup_single_local_branch_tracked
+  git config core.ignorecase false
+  attrs="$(echo "*.foo filter=foo" | git lfs clean .GITATTRIBUTES | git hash-object -w --stdin)"
+  git update-index --add --cacheinfo "100644,$attrs,.GITATTRIBUTES"
+  git commit -m "add .GITATTRIBUTES stored as a pointer"
+  rules="$(git cat-file -p HEAD:.gitattributes)"
+
+  git lfs migrate export --yes --include="*.txt"
+
+  [ "$(git cat-file -p HEAD:.gitattributes)" = "$(printf '%s\n' "$rules" "*.txt !text !filter !merge !diff")" ]
+  [ "$(git rev-parse HEAD:.GITATTRIBUTES)" = "$attrs" ]
+  refute_pointer HEAD a.txt
+)
+end_test
+
+begin_test "migrate export (selected .GITATTRIBUTES with core.ignorecase=false)"
+(
+  set -e
+
+  setup_single_local_branch_tracked
+  git config core.ignorecase false
+  attrs="$(echo "*.foo filter=foo" | git lfs clean .GITATTRIBUTES | git hash-object -w --stdin)"
+  git update-index --add --cacheinfo "100644,$attrs,.GITATTRIBUTES"
+  git rm .gitattributes
+  git commit -m "replace .gitattributes with .GITATTRIBUTES stored as a pointer"
+
+  git lfs migrate export --yes --include=".GITATTRIBUTES"
+
+  diff -u <(echo ".GITATTRIBUTES !text !filter !merge !diff") \
+    <(git cat-file -p HEAD:.gitattributes)
+  diff -u <(echo "*.foo filter=foo") <(git cat-file -p HEAD:.GITATTRIBUTES)
+)
+end_test
+
 begin_test "migrate export (with remote)"
 (
   set -e

@@ -704,6 +704,63 @@ begin_test "migrate import (distinct non-ASCII attributes filename)"
 )
 end_test
 
+begin_test "migrate import (selected non-ASCII attributes filename)"
+(
+  set -e
+
+  remove_and_create_local_repo "migrate-import-non-ascii-attrs-selected"
+  git config core.ignorecase true
+  name=$(printf '.G\304\260TATTRIBUTES')
+  echo "personal notes" >"$name"
+  oid="$(calc_oid_file "$name")"
+  git add "$name"
+  git commit -m "initial commit"
+
+  git lfs migrate import --include="$name"
+
+  [ "$(git cat-file -p "HEAD:$name")" = "$(pointer "$oid" 15)" ]
+  [ "$(git cat-file -p HEAD:.gitattributes)" = "$name filter=lfs diff=lfs merge=lfs -text" ]
+)
+end_test
+
+begin_test "migrate import (.GITATTRIBUTES with core.ignorecase=false)"
+(
+  set -e
+
+  remove_and_create_local_repo "migrate-import-case-sensitive"
+  git config core.ignorecase false
+  echo "*.txt filter=foo" >.GITATTRIBUTES
+  printf '%s' data >a.bin
+  git add .GITATTRIBUTES a.bin
+  git commit -m "initial commit"
+
+  attrs="$(git rev-parse HEAD:.GITATTRIBUTES)"
+  git lfs migrate import --include="*.bin"
+
+  [ "$(git rev-parse HEAD:.GITATTRIBUTES)" = "$attrs" ]
+  [ "$(git cat-file -p HEAD:.gitattributes)" = "*.bin filter=lfs diff=lfs merge=lfs -text" ]
+  assert_pointer HEAD a.bin "$(calc_oid data)" 4
+)
+end_test
+
+begin_test "migrate import (selected .GITATTRIBUTES with core.ignorecase=false)"
+(
+  set -e
+
+  remove_and_create_local_repo "migrate-import-case-sensitive-selected"
+  git config core.ignorecase false
+  echo "*.txt filter=foo" >.GITATTRIBUTES
+  oid="$(calc_oid_file .GITATTRIBUTES)"
+  git add .GITATTRIBUTES
+  git commit -m "initial commit"
+
+  git lfs migrate import --include=".GITATTRIBUTES"
+
+  [ "$(git cat-file -p HEAD:.GITATTRIBUTES)" = "$(pointer "$oid" 17)" ]
+  [ "$(git cat-file -p HEAD:.gitattributes)" = ".GITATTRIBUTES filter=lfs diff=lfs merge=lfs -text" ]
+)
+end_test
+
 begin_test "migrate import (existing .gitattributes symlink)"
 (
   set -e
