@@ -176,3 +176,18 @@ begin_test "untrack works with GIT_WORK_TREE"
   [ ! -s "$reponame/.gitattributes" ]
 )
 end_test
+
+begin_test "untrack removes file names tracked with --filename"
+(
+  set -e
+
+  reponame="untrack-filename"
+  git init "$reponame"
+  cd "$reponame"
+
+  git lfs track --filename "project [1].psd" "other [2].psd"
+  git lfs untrack "project [1].psd" | grep "Untracking"
+  assert_attributes_count "project" "filter=lfs" 0
+  assert_attributes_count "other" "filter=lfs" 1
+)
+end_test
