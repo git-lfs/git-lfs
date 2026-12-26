@@ -155,6 +155,18 @@ size 12345`
 	assertEqualWithExample(t, ex, "sha256", p.Extensions[2].OidType)
 }
 
+func TestDecodeAlpha(t *testing.T) {
+	ex := `version http://git-media.io/v/2
+oid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393
+size 12345`
+
+	p, err := DecodePointer(strings.NewReader(ex))
+	if assert.NoError(t, err) {
+		assert.Equal(t, latest, p.Version)
+		assert.False(t, p.Canonical)
+	}
+}
+
 func TestDecodePreRelease(t *testing.T) {
 	ex := `version https://hawser.github.com/spec/v1
 oid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393
