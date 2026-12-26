@@ -75,6 +75,7 @@ func trackCommand(cmd *cobra.Command, args []string) {
 	}
 
 	changedAttribLines := make(map[string]string)
+	gitPatterns := make(map[string]string)
 	var readOnlyPatterns []string
 	var writeablePatterns []string
 ArgsLoop:
@@ -90,13 +91,15 @@ ArgsLoop:
 			encodedArg = escapeAttrPattern(pattern)
 		}
 
+		key := unescapeAttrPattern(encodedArg)
+
 		if !trackNoModifyAttrsFlag {
 			for _, known := range knownPatterns {
-				if unescapeAttrPattern(known.Path) == path.Join(relpath, pattern) &&
+				if unescapeAttrPattern(known.Path) == path.Join(relpath, key) &&
 					((trackLockableFlag && known.Lockable) || // enabling lockable & already lockable (no change)
 						(trackNotLockableFlag && !known.Lockable) || // disabling lockable & not lockable (no change)
 						(!trackLockableFlag && !trackNotLockableFlag)) { // leave lockable as-is in all cases
-					Print(tr.Tr.Get("%q already supported", pattern))
+					Print(tr.Tr.Get("%q already supported", key))
 					continue ArgsLoop
 				}
 			}
@@ -107,7 +110,8 @@ ArgsLoop:
 			lockableArg = " " + gitattr.LockableAttrib
 		}
 
-		changedAttribLines[pattern] = fmt.Sprintf("%s filter=lfs diff=lfs merge=lfs -text%v%s", encodedArg, lockableArg, lineEnd)
+		gitPatterns[key] = pattern
+		changedAttribLines[key] = fmt.Sprintf("%s filter=lfs diff=lfs merge=lfs -text%v%s", encodedArg, lockableArg, lineEnd)
 
 		if trackLockableFlag {
 			readOnlyPatterns = append(readOnlyPatterns, pattern)
@@ -170,7 +174,9 @@ ArgsLoop:
 	sawError := false
 	// Any items left in the map, write new lines at the end of the file
 	// Note this is only new patterns, not ones which changed locking flags
-	for pattern, newline := range changedAttribLines {
+	for key, newline := range changedAttribLines {
+		pattern := gitPatterns[key]
+
 		// Also, for any new patterns we've added, make sure any existing git
 		// tracked files have their timestamp updated so they will now show as
 		// modified note this is relative to current dir which is how we write

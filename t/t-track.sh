@@ -804,3 +804,22 @@ EOF
   diff -u actual expected
 )
 end_test
+
+begin_test "track: --filename updates existing entry"
+(
+  set -e
+
+  reponame="track-filename-existing-entry"
+  git init "$reponame"
+  cd "$reponame"
+
+  git lfs track --filename --lockable "my [1] file.dat"
+  git lfs track --filename "my [1] file.dat" | grep "already supported"
+  assert_attributes_count "file.dat" "filter=lfs" 1
+  assert_attributes_count "file.dat" "lockable" 1
+
+  git lfs track --filename --not-lockable "my [1] file.dat"
+  assert_attributes_count "file.dat" "filter=lfs" 1
+  assert_attributes_count "file.dat" "lockable" 0
+)
+end_test

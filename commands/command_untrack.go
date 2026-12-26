@@ -59,7 +59,8 @@ func untrackCommand(cmd *cobra.Command, args []string) {
 func removePath(path string, args []string) bool {
 	withoutCurrentDir := tools.TrimCurrentPrefix(path)
 	for _, t := range args {
-		if withoutCurrentDir == escapeAttrPattern(tools.TrimCurrentPrefix(t)) {
+		t = tools.TrimCurrentPrefix(t)
+		if withoutCurrentDir == escapeAttrPattern(t) || withoutCurrentDir == escapeGlobCharacters(t) {
 			return true
 		}
 	}
