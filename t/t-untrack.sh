@@ -23,6 +23,24 @@ begin_test "untrack"
 )
 end_test
 
+begin_test "untrack multiple patterns in attribute file order"
+(
+  set -e
+
+  git init untrack-batch
+  cd untrack-batch
+  echo "./one.dat filter=lfs" >.gitattributes
+  echo "keep.dat filter=lfs" >>.gitattributes
+  echo "two[[:space:]]files.dat filter=lfs" >>.gitattributes
+
+  git lfs untrack "./two files.dat" one.dat ./one.dat >actual
+  echo 'Untracking "./one.dat"' >expected
+  echo 'Untracking "two files.dat"' >>expected
+  cmp expected actual
+  [ "$(cat .gitattributes)" = "keep.dat filter=lfs" ]
+)
+end_test
+
 begin_test "untrack outside git repo"
 (
   set -e

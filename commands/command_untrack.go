@@ -27,6 +27,11 @@ func untrackCommand(cmd *cobra.Command, args []string) {
 		return
 	}
 
+	toRemove := tools.NewStringSetWithCapacity(len(args))
+	for _, arg := range args {
+		toRemove.Add(escapeAttrPattern(tools.TrimCurrentPrefix(arg)))
+	}
+
 	attributes := strings.NewReader(string(data))
 
 	attributesFile, err := os.Create(".gitattributes")
@@ -48,23 +53,12 @@ func untrackCommand(cmd *cobra.Command, args []string) {
 		}
 
 		path := strings.Fields(line)[0]
-		if removePath(path, args) {
+		if toRemove.Contains(tools.TrimCurrentPrefix(path)) {
 			Print(tr.Tr.Get("Untracking %q", unescapeAttrPattern(path)))
 		} else {
 			attributesFile.WriteString(line + "\n")
 		}
 	}
-}
-
-func removePath(path string, args []string) bool {
-	withoutCurrentDir := tools.TrimCurrentPrefix(path)
-	for _, t := range args {
-		if withoutCurrentDir == escapeAttrPattern(tools.TrimCurrentPrefix(t)) {
-			return true
-		}
-	}
-
-	return false
 }
 
 func init() {
