@@ -30,37 +30,11 @@ func (mp *MacroProcessor) ProcessLines(lines []Line, readMacros bool) []PatternL
 	for _, line := range lines {
 		switch l := line.(type) {
 		case PatternLine:
-			var lineAttrs lineAttrs
-			lineAttrs.attrs = make([]*Attr, 0, len(l.Attrs()))
-
-			resultLine := &patternLine{l.Pattern(), lineAttrs}
-			for _, attr := range l.Attrs() {
-				macros := mp.macros[attr.K]
-				if attr.V == "true" && macros != nil {
-					resultLine.attrs = append(
-						resultLine.attrs,
-						macros...,
-					)
-				} else if attr.Unspecified && macros != nil {
-					for _, m := range macros {
-						resultLine.attrs = append(
-							resultLine.attrs,
-							&Attr{
-								K:           m.K,
-								Unspecified: true,
-							},
-						)
-					}
-				}
-
-				// Git copies through aliases as well as
-				// expanding them.
-				resultLine.attrs = append(
-					resultLine.attrs,
-					attr,
-				)
-			}
-			result = append(result, resultLine)
+			attrs := make([]*Attr, 0, len(l.Attrs()))
+			result = append(result, &patternLine{
+				pattern:   l.Pattern(),
+				lineAttrs: lineAttrs{attrs: mp.appendExpanded(attrs, l.Attrs())},
+			})
 		case MacroLine:
 			if readMacros {
 				mp.macros[l.Macro()] = l.Attrs()
@@ -69,6 +43,23 @@ func (mp *MacroProcessor) ProcessLines(lines []Line, readMacros bool) []PatternL
 	}
 	mp.didReadMacros = mp.didReadMacros || readMacros
 	return result
+}
+
+func (mp *MacroProcessor) appendExpanded(dst, attrs []*Attr) []*Attr {
+	for _, attr := range attrs {
+		macros := mp.macros[attr.K]
+		if attr.V == "true" && macros != nil {
+			dst = append(dst, macros...)
+		} else if attr.Unspecified && macros != nil {
+			for _, m := range macros {
+				dst = append(dst, &Attr{K: m.K, Unspecified: true})
+			}
+		}
+
+		// Git copies through aliases as well as expanding them.
+		dst = append(dst, attr)
+	}
+	return dst
 }
 
 // ProcessMacros reads all the lines but only processes macro lines.

@@ -1,6 +1,7 @@
 package gitattr
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/git-lfs/gitobj/v2"
@@ -8,6 +9,25 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestAppliedExpandsMatchingMacrosInOrder(t *testing.T) {
+	tree, err := NewFromReader(NewMacroProcessor(), strings.NewReader(
+		"[attr]asset filter=lfs -text\n*.dat asset\nother.dat !asset\n"))
+	require.NoError(t, err)
+
+	asset := []*Attr{
+		{K: "filter", V: "lfs"},
+		{K: "text", V: "false"},
+		{K: "asset", V: "true"},
+	}
+	assert.Equal(t, append(asset,
+		&Attr{K: "filter", Unspecified: true},
+		&Attr{K: "text", Unspecified: true},
+		&Attr{K: "asset", Unspecified: true},
+	), tree.Applied("other.dat"))
+	assert.Equal(t, asset, tree.Applied("file.dat"))
+	assert.Empty(t, tree.Applied("file.txt"))
+}
 
 var (
 	dat = wildmatch.NewWildmatch("*.dat",
