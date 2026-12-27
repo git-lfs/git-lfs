@@ -208,9 +208,9 @@ func (t *Tree) Applied(to string) []*Attr {
 func (t *Tree) applied(to string) []*Attr {
 	var attrs []*Attr
 
-	for _, line := range t.mp.ProcessLines(t.lines, false) {
-		if line.Pattern().Match(to) {
-			attrs = append(attrs, line.Attrs()...)
+	for _, line := range t.lines {
+		if p, ok := line.(PatternLine); ok && p.Pattern().Match(to) {
+			attrs = t.mp.appendExpanded(attrs, p.Attrs())
 		}
 	}
 
