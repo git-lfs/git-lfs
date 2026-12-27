@@ -121,9 +121,11 @@ func lsFilesCommand(cmd *cobra.Command, args []string) {
 				Version:    p.Version,
 			})
 		} else {
-			msg := []string{p.Oid[:showOidLen], lsFilesMarker(p), p.Name}
+			var msg []string
 			if lsFilesShowNameOnly {
 				msg = []string{p.Name}
+			} else {
+				msg = []string{p.Oid[:showOidLen], lsFilesMarker(p), p.Name}
 			}
 			if lsFilesShowSize {
 				size := humanize.FormatBytes(uint64(p.Size))
