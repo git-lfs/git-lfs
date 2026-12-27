@@ -101,6 +101,12 @@ func formatBlobInfo(s *lfs.PointerScanner, entry *lfs.DiffIndexEntry) string {
 		return from
 	}
 
+	// Exact renames and mode changes share a blob. A zero ID can
+	// refer to a working tree file, whose contents depend on the path.
+	if entry.SrcSha == entry.DstSha && !git.IsZeroObjectID(entry.SrcSha) {
+		return fmt.Sprintf("%s -> %s", from, from)
+	}
+
 	toSha, toSrc, err := blobInfoTo(s, entry)
 	if err != nil {
 		ExitWithError(err)
