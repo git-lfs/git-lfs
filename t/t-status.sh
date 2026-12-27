@@ -56,6 +56,28 @@ Objects not staged for commit:
 )
 end_test
 
+begin_test "status shows both sides of exact renames"
+(
+  set -e
+
+  git init status-renames
+  cd status-renames
+  git lfs track "*.dat"
+  printf "asset" >old.dat
+  printf "notes" >old.txt
+  git add .gitattributes old.dat old.txt
+  git commit -m initial
+  git mv old.dat new.dat
+  git mv old.txt new.txt
+
+  asset="$(calc_oid asset | head -c 7)"
+  notes="$(calc_oid notes | head -c 7)"
+  git lfs status >status.log
+  grep -F "old.dat -> new.dat (LFS: $asset -> LFS: $asset)" status.log
+  grep -F "old.txt -> new.txt (Git: $notes -> Git: $notes)" status.log
+)
+end_test
+
 begin_test "status --porcelain"
 (
   set -e
