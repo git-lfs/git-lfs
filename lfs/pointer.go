@@ -26,7 +26,6 @@ var (
 	latest      = "https://git-lfs.github.com/spec/v1"
 	oidType     = "sha256"
 	oidRE       = regexp.MustCompile(`\A[0-9a-f]{64}\z`)
-	matcherRE   = regexp.MustCompile("git-media|hawser|git-lfs")
 	extRE       = regexp.MustCompile(`\Aext-\d{1}-\w+`)
 	pointerKeys = []string{"version", "oid", "size"}
 )
@@ -262,7 +261,11 @@ func validatePointerExtensions(exts []*PointerExtension) error {
 func decodeKVData(data []byte) (kvps map[string]string, exts map[string]string, err error) {
 	kvps = make(map[string]string)
 
-	if !matcherRE.Match(data) {
+	// Most small blobs aren't pointers. Check for the current and legacy
+	// version markers before parsing their key-value pairs.
+	if !bytes.Contains(data, []byte("git-lfs")) &&
+		!bytes.Contains(data, []byte("git-media")) &&
+		!bytes.Contains(data, []byte("hawser")) {
 		err = errors.NewNotAPointerError(errors.New(tr.Tr.Get("invalid header")))
 		return
 	}
