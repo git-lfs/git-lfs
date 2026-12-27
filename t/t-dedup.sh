@@ -105,3 +105,56 @@ begin_test "dedup dirty workdir"
   echo "$result" | grep 'Working tree is dirty. Please commit or reset your change.'
 )
 end_test
+
+begin_test "dedup failure leaves working tree files intact"
+(
+  set -e
+
+  # Windows lacks POSIX permissions.
+  [ "$IS_WINDOWS" -eq 1 ] && exit 0
+
+  # Root is exempt from permissions.
+  [ "$(id -u)" -eq 0 ] && exit 0
+
+  reponame="dedup_failure"
+  git init $reponame
+  cd $reponame
+
+  git lfs track "*.dat"
+  mkdir dir
+  printf "test data" > dir/a.dat
+  git add .gitattributes dir/a.dat
+  git commit -m "first commit"
+
+  # Confirm de-duplication is supported before inducing a failure.
+  result=$(git lfs dedup --test 2>&1) && true
+  if ( echo $result | grep "This system does not support de-duplication." ); then
+    exit
+  fi
+
+  [ "$(cat dir/a.dat)" = "test data" ]
+
+  # Cloning into a read-only directory fails, so de-duplication cannot
+  # replace the file in place.
+  chmod a-w dir
+
+  set +e
+  git lfs dedup 2>&1 | tee "$TRASHDIR/dedup.log"
+  status="${PIPESTATUS[0]}"
+  set -e
+
+  chmod u+w dir
+
+  if [ "0" -eq "$status" ]; then
+    echo >&2 "fatal: expected 'git lfs dedup' to fail ..."
+    exit 1
+  fi
+
+  ! grep "Finished successfully." "$TRASHDIR/dedup.log"
+  grep "Skipped: dir/a.dat" "$TRASHDIR/dedup.log"
+
+  [ "$(cat dir/a.dat)" = "test data" ]
+  git status --porcelain
+  [ -z "$(git status --porcelain)" ]
+)
+end_test

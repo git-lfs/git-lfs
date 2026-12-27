@@ -6,6 +6,7 @@ package tools
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -92,13 +93,33 @@ func CloneFileByPath(dst, src string) (bool, error) {
 		return false, &CloneFileError{Unsupported: true, errorString: tr.Tr.Get("clonefile is not supported")}
 	}
 
-	if FileExists(dst) {
-		if err := os.Remove(dst); err != nil {
-			return false, err // File should be not exists before create
+	// Clone into a new temporary path in the destination directory and
+	// rename it over dst only after the clone succeeds, so that an existing
+	// file at dst is never removed when cloning fails.
+	tmpFile, err := os.CreateTemp(filepath.Dir(dst), ".git-lfs-clone-*")
+	if err != nil {
+		return false, err
+	}
+	tmpName := tmpFile.Name()
+	tmpFile.Close()
+	os.Remove(tmpName) // clonefileat requires that the destination not exist
+
+	if err := cloneFileSyscall(tmpName, src); err != nil {
+		os.Remove(tmpName)
+		return false, err
+	}
+
+	// Preserve the permissions of an existing destination file rather than
+	// keeping those copied from the cloned source file.
+	if fi, statErr := os.Stat(dst); statErr == nil {
+		if err := os.Chmod(tmpName, fi.Mode().Perm()); err != nil {
+			os.Remove(tmpName)
+			return false, err
 		}
 	}
 
-	if err := cloneFileSyscall(dst, src); err != nil {
+	if err := os.Rename(tmpName, dst); err != nil {
+		os.Remove(tmpName)
 		return false, err
 	}
 
