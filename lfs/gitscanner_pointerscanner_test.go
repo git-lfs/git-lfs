@@ -83,6 +83,17 @@ func TestPointerScannerWithLargeBlobs(t *testing.T) {
 	require.True(t, scanner.Scan(oid))
 	assert.Nil(t, scanner.Pointer())
 	assert.Equal(t, fmt.Sprintf("%x", sha.Sum(nil)), scanner.ContentsSha())
+
+	atCutoff := buf.Bytes()[:BlobSizeCutoff]
+	cutoffOID := writeFakeBuffer(t, db, fake, atCutoff, len(atCutoff))
+	require.True(t, scanner.ScanPointer(cutoffOID))
+	assert.Nil(t, scanner.Pointer())
+	assert.Empty(t, scanner.ContentsSha())
+	assert.Equal(t, cutoffOID, scanner.BlobSHA())
+
+	small := []byte("ordinary file")
+	require.True(t, scanner.Scan(writeFakeBuffer(t, db, fake, small, len(small))))
+	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256(small)), scanner.ContentsSha())
 }
 
 func assertNextPointer(t *testing.T, scanner *PointerScanner, sha string, oid string) {

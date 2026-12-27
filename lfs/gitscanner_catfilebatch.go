@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"hash"
 	"io"
 
 	"github.com/git-lfs/git-lfs/v3/config"
@@ -101,10 +102,19 @@ func (s *PointerScanner) Err() error {
 }
 
 func (s *PointerScanner) Scan(sha string) bool {
+	return s.scan(sha, sha256.New())
+}
+
+// ScanPointer is like Scan, but leaves ContentsSha empty for non-pointers.
+func (s *PointerScanner) ScanPointer(sha string) bool {
+	return s.scan(sha, nil)
+}
+
+func (s *PointerScanner) scan(sha string, h hash.Hash) bool {
 	s.pointer, s.err = nil, nil
 	s.blobSha, s.contentsSha = "", ""
 
-	b, c, p, err := s.next(sha)
+	b, c, p, err := s.next(sha, h)
 	s.blobSha = b
 	s.contentsSha = c
 	s.pointer = p
@@ -123,7 +133,7 @@ func (s *PointerScanner) Close() error {
 	return s.scanner.Close()
 }
 
-func (s *PointerScanner) next(blob string) (string, string, *WrappedPointer, error) {
+func (s *PointerScanner) next(blob string, h hash.Hash) (string, string, *WrappedPointer, error) {
 	if !s.scanner.Scan(blob) {
 		if err := s.scanner.Err(); err != nil {
 			return "", "", nil, err
@@ -134,13 +144,17 @@ func (s *PointerScanner) next(blob string) (string, string, *WrappedPointer, err
 	blobSha := s.scanner.Sha1()
 	size := s.scanner.Size()
 
-	sha := sha256.New()
-
+	// Read even large non-pointers so both scan modes report read errors.
+	var to io.Writer = io.Discard
 	var buf *bytes.Buffer
-	var to io.Writer = sha
 	if size < BlobSizeCutoff {
 		buf = bytes.NewBuffer(make([]byte, 0, size))
-		to = io.MultiWriter(to, buf)
+		to = buf
+		if h != nil {
+			to = io.MultiWriter(h, buf)
+		}
+	} else if h != nil {
+		to = h
 	}
 
 	read, err := io.CopyN(to, s.scanner.Contents(), int64(size))
@@ -152,22 +166,14 @@ func (s *PointerScanner) next(blob string) (string, string, *WrappedPointer, err
 		return blobSha, "", nil, errors.New(tr.Tr.Get("expected %d bytes, read %d bytes", size, read))
 	}
 
-	var pointer *WrappedPointer
-	var contentsSha string
-
-	if size < BlobSizeCutoff {
-		if p, err := DecodePointer(bytes.NewReader(buf.Bytes())); err != nil {
-			contentsSha = fmt.Sprintf("%x", sha.Sum(nil))
-		} else {
-			pointer = &WrappedPointer{
-				Sha1:    blobSha,
-				Pointer: p,
-			}
-			contentsSha = p.Oid
+	if buf != nil {
+		if p, err := DecodePointer(bytes.NewReader(buf.Bytes())); err == nil {
+			return blobSha, p.Oid, &WrappedPointer{Sha1: blobSha, Pointer: p}, nil
 		}
-	} else {
-		contentsSha = fmt.Sprintf("%x", sha.Sum(nil))
 	}
 
-	return blobSha, contentsSha, pointer, err
+	if h == nil {
+		return blobSha, "", nil, nil
+	}
+	return blobSha, fmt.Sprintf("%x", h.Sum(nil)), nil, nil
 }

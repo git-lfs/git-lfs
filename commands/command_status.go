@@ -130,7 +130,11 @@ func blobInfoTo(s *lfs.PointerScanner, entry *lfs.DiffIndexEntry) (sha, from str
 
 func blobInfo(s *lfs.PointerScanner, blobSha, name string) (sha, from string, err error) {
 	if !git.IsZeroObjectID(blobSha) {
-		s.Scan(blobSha)
+		if statusJson {
+			s.ScanPointer(blobSha)
+		} else {
+			s.Scan(blobSha)
+		}
 		if err := s.Err(); err != nil {
 			if git.IsMissingObject(err) {
 				return fmt.Sprintf("<%s>", tr.Tr.Get("missing")), "?", nil
@@ -145,6 +149,9 @@ func blobInfo(s *lfs.PointerScanner, blobSha, name string) (sha, from string, er
 			from = "Git"
 		}
 
+		if statusJson {
+			return "", from, nil
+		}
 		return s.ContentsSha()[:7], from, nil
 	}
 

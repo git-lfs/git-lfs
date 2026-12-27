@@ -116,6 +116,16 @@ begin_test "status --json"
   git add test1.txt
   expected='{"files":{}}'
   [ "$expected" = "$(git lfs status --json)" ]
+
+  # A large Git blob between two pointers must not appear in JSON.
+  printf "first" >a.dat
+  printf '%01024d' 0 >b.txt
+  printf "last" >c.dat
+  git add a.dat b.txt c.dat
+  expected='{"files":{"a.dat":{"status":"A"},"c.dat":{"status":"A"}}}'
+  [ "$expected" = "$(git lfs status --json)" ]
+  oid="$(calc_oid "$(cat b.txt)" | head -c 7)"
+  git lfs status | grep -F "b.txt (Git: $oid)"
 )
 end_test
 
