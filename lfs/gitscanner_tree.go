@@ -178,14 +178,13 @@ func lsFilesBlobs(predicate func(*git.TreeBlob) bool) (*TreeBlobChannelWrapper, 
 }
 
 func catFileBatchTreeForPointers(treeblobs *TreeBlobChannelWrapper, gitEnv, osEnv config.Environment) (map[string]*WrappedPointer, *filepathfilter.Filter, error) {
-	pscanner, err := NewPointerScanner(gitEnv, osEnv)
-	if err != nil {
-		return nil, nil, err
-	}
 	oscanner, err := git.NewObjectScanner(gitEnv, osEnv)
 	if err != nil {
 		return nil, nil, err
 	}
+	// We finish reading each attributes file before scanning the next
+	// blob, so both kinds of reads can share one object database.
+	pscanner := &PointerScanner{scanner: oscanner}
 
 	pointers := make(map[string]*WrappedPointer)
 
@@ -244,9 +243,6 @@ func catFileBatchTreeForPointers(treeblobs *TreeBlobChannelWrapper, gitEnv, osEn
 		}
 	}
 
-	if err = pscanner.Close(); err != nil {
-		return nil, nil, err
-	}
 	if err = oscanner.Close(); err != nil {
 		return nil, nil, err
 	}
