@@ -446,6 +446,28 @@ begin_test "track lockable"
 )
 end_test
 
+begin_test "track accepts any matching lockable setting in a batch"
+(
+  set -e
+
+  git init track-lockable-batch
+  cd track-lockable-batch
+  cat >.gitattributes <<'EOF'
+one.dat filter=lfs lockable
+one.dat filter=lfs
+two.dat filter=lfs
+two.dat filter=lfs lockable
+EOF
+  cp .gitattributes original
+  for flag in --lockable --not-lockable; do
+    git lfs track "$flag" one.dat two.dat >track.log
+    grep '"one.dat" already supported' track.log
+    grep '"two.dat" already supported' track.log
+    cmp original .gitattributes
+  done
+)
+end_test
+
 begin_test "track lockable read-only/read-write"
 (
   set -e

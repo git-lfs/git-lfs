@@ -74,10 +74,23 @@ func trackCommand(cmd *cobra.Command, args []string) {
 		Exit(tr.Tr.Get("Current directory %q outside of Git working directory %q.", wd, cfg.LocalWorkingDir()))
 	}
 
+	var supported tools.StringSet
+	if !trackNoModifyAttrsFlag {
+		supported = tools.NewStringSetWithCapacity(len(knownPatterns))
+		for _, known := range knownPatterns {
+			// A path may have multiple entries. Any entry with the
+			// requested lockable setting makes the path already supported.
+			if (trackLockableFlag && known.Lockable) ||
+				(trackNotLockableFlag && !known.Lockable) ||
+				(!trackLockableFlag && !trackNotLockableFlag) {
+				supported.Add(unescapeAttrPattern(known.Path))
+			}
+		}
+	}
+
 	changedAttribLines := make(map[string]string)
 	var readOnlyPatterns []string
 	var writeablePatterns []string
-ArgsLoop:
 	for _, unsanitizedPattern := range args {
 		pattern := tools.TrimCurrentPrefix(cleanRootPath(unsanitizedPattern))
 
@@ -90,16 +103,9 @@ ArgsLoop:
 			encodedArg = escapeAttrPattern(pattern)
 		}
 
-		if !trackNoModifyAttrsFlag {
-			for _, known := range knownPatterns {
-				if unescapeAttrPattern(known.Path) == path.Join(relpath, pattern) &&
-					((trackLockableFlag && known.Lockable) || // enabling lockable & already lockable (no change)
-						(trackNotLockableFlag && !known.Lockable) || // disabling lockable & not lockable (no change)
-						(!trackLockableFlag && !trackNotLockableFlag)) { // leave lockable as-is in all cases
-					Print(tr.Tr.Get("%q already supported", pattern))
-					continue ArgsLoop
-				}
-			}
+		if len(supported) > 0 && supported.Contains(path.Join(relpath, pattern)) {
+			Print(tr.Tr.Get("%q already supported", pattern))
+			continue
 		}
 
 		lockableArg := ""
