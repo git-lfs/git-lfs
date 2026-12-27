@@ -736,6 +736,7 @@ begin_test "ls-files: --name-only"
 
   git lfs ls-files --name-only 2>&1 | tee ls.log
   [ "a.dat" = "$(cat ls.log)" ]
+  [ "a.dat (14 B)" = "$(git lfs ls-files --name-only --size)" ]
 )
 end_test
 
