@@ -26,6 +26,10 @@ contents before they are written to the Git LFS storage directory, and
 therefore the working tree files should not be copy-on-write clones of
 the LFS object files.
 
+A file that cannot be de-duplicated is left unmodified in the working
+tree.  If any file cannot be de-duplicated, the command does not report
+success and exits with a non-zero status.
+
 == OPTIONS
 
 `-t`::

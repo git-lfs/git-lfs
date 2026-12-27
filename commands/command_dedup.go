@@ -21,6 +21,7 @@ var (
 	dedupStats = &struct {
 		totalProcessedCount int64
 		totalProcessedSize  int64
+		totalFailureCount   int64
 	}{}
 )
 
@@ -76,8 +77,10 @@ func dedupCommand(cmd *cobra.Command, args []string) {
 			// the second line so the format specifier aligns with
 			// with the first format specifier on the first line.
 			Error(tr.Tr.Get("Skipped: %s (Size: %d)\n          %s", p.Name, p.Size, err))
+			atomic.AddInt64(&dedupStats.totalFailureCount, 1)
 		} else if !success {
 			Error(tr.Tr.Get("Skipped: %s (Size: %d)", p.Name, p.Size))
+			atomic.AddInt64(&dedupStats.totalFailureCount, 1)
 		} else if success {
 			Print(tr.Tr.Get("Success: %s (Size: %d)", p.Name, p.Size))
 
@@ -88,6 +91,18 @@ func dedupCommand(cmd *cobra.Command, args []string) {
 
 	if err := gitScanner.ScanTree("HEAD", nil); err != nil {
 		ExitWithError(err)
+	}
+
+	if failed := atomic.LoadInt64(&dedupStats.totalFailureCount); failed > 0 {
+		Error("\n\n%s\n  %s\n  %s\n  %s", tr.Tr.Get("Finished with errors."),
+			tr.Tr.GetN(
+				"De-duplicated  size: %d byte",
+				"De-duplicated  size: %d bytes",
+				int(dedupStats.totalProcessedSize),
+				dedupStats.totalProcessedSize),
+			tr.Tr.Get("              count: %d", dedupStats.totalProcessedCount),
+			tr.Tr.Get("             failed: %d", failed))
+		ExitWithCode(1)
 	}
 
 	// TRANSLATORS: The second and third strings should have the colons

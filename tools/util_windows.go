@@ -6,6 +6,7 @@ package tools
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -67,19 +68,44 @@ func CheckCloneFileSupported(dir string) (supported bool, err error) {
 }
 
 func CloneFileByPath(dst, src string) (success bool, err error) {
-	dstFile, err := os.OpenFile(dst, os.O_RDWR|os.O_CREATE, 0666) // No truncate version of os.Create
+	// Clone into a temporary file in the destination directory and rename
+	// it over dst only after the clone succeeds, so that an existing file
+	// at dst is never truncated when cloning fails.
+	tmpFile, err := os.CreateTemp(filepath.Dir(dst), ".git-lfs-clone-*")
 	if err != nil {
-		return
+		return false, err
 	}
-	defer dstFile.Close()
+	tmpName := tmpFile.Name()
+	defer os.Remove(tmpName)
 
 	srcFile, err := os.Open(src)
 	if err != nil {
-		return
+		tmpFile.Close()
+		return false, err
 	}
 	defer srcFile.Close()
 
-	return CloneFile(dstFile, srcFile)
+	success, err = CloneFile(tmpFile, srcFile)
+	if closeErr := tmpFile.Close(); err == nil && closeErr != nil {
+		err = closeErr
+	}
+	if err != nil || !success {
+		return false, err
+	}
+
+	// Preserve the permissions of an existing destination file, since
+	// the temporary file is created with mode 0600.
+	if fi, statErr := os.Stat(dst); statErr == nil {
+		if err := os.Chmod(tmpName, fi.Mode().Perm()); err != nil {
+			return false, err
+		}
+	}
+
+	if err := RobustRename(tmpName, dst); err != nil {
+		return false, err
+	}
+
+	return true, nil
 }
 
 func CloneFile(writer io.Writer, reader io.Reader) (success bool, err error) {
