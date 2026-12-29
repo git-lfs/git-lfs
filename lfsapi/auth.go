@@ -122,7 +122,7 @@ func (c *Client) doWithCreds(req *http.Request, credWrapper creds.CredentialHelp
 		return c.doWithNegotiate(req, credWrapper)
 	}
 
-	req.Header.Set("User-Agent", lfshttp.UserAgent)
+	req.Header.Set("User-Agent", c.client.UserAgent())
 
 	client, err := c.client.HttpClient(req.URL, access.Mode())
 	if err != nil {

@@ -79,7 +79,8 @@ type Client struct {
 
 	credHelperContext *creds.CredentialHelperContext
 
-	sshTries int
+	userAgent string
+	sshTries  int
 }
 
 func NewClient(ctx Context) *Client {
@@ -91,6 +92,17 @@ func NewClient(ctx Context) *Client {
 	osEnv := ctx.OSEnv()
 
 	cacheCreds := gitEnv.Bool("lfs.cachecredentials", true)
+
+	// The User-Agent header defaults to the Git LFS version string, but
+	// Git's http.userAgent option and the GIT_HTTP_USER_AGENT environment
+	// variable can override it, with the environment taking precedence.
+	userAgent := UserAgent
+	if v, ok := gitEnv.Get("http.useragent"); ok {
+		userAgent = v
+	}
+	if v, ok := osEnv.Get("GIT_HTTP_USER_AGENT"); ok {
+		userAgent = v
+	}
 
 	// SSHResolver resolves LFS endpoint authentication by running
 	// git-lfs-authenticate over SSH. The returned credentials (URL
@@ -114,7 +126,16 @@ func NewClient(ctx Context) *Client {
 		uc:                  config.NewURLConfig(gitEnv),
 		sshTries:            gitEnv.Int("lfs.ssh.retries", 5),
 		credHelperContext:   creds.NewCredentialHelperContext(gitEnv, osEnv),
+		userAgent:           userAgent,
 	}
+}
+
+// UserAgent returns the User-Agent header value sent with HTTP requests.
+func (c *Client) UserAgent() string {
+	if len(c.userAgent) > 0 {
+		return c.userAgent
+	}
+	return UserAgent
 }
 
 func (c *Client) GitEnv() config.Environment {
@@ -202,7 +223,7 @@ func (c *Client) DoWithAccess(req *http.Request, mode creds.AccessMode) (*http.R
 // as defined in c.handleResponse. Notably, it does not alter the headers for
 // the request argument in any way.
 func (c *Client) do(req *http.Request, remote string, via []*http.Request, mode creds.AccessMode) (*http.Response, error) {
-	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("User-Agent", c.UserAgent())
 
 	client, err := c.HttpClient(req.URL, mode)
 	if err != nil {
