@@ -105,3 +105,22 @@ begin_test "post-commit does not enter submodules"
   true
 )
 end_test
+
+begin_test "post-commit lockable files in initial commit"
+(
+  set -e
+
+  reponame="post-commit-initial"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track --lockable "*.dat"
+  echo "initial" > initial.dat
+  echo "quoted" > 'quote"quote.dat'
+  git add .gitattributes initial.dat 'quote"quote.dat'
+  git commit -m "initial commit"
+
+  refute_file_writeable initial.dat
+  refute_file_writeable 'quote"quote.dat'
+)
+end_test

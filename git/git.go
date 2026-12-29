@@ -1566,7 +1566,9 @@ func GetFilesChanged(from, to string) ([]string, error) {
 		"diff-tree",
 		"--no-commit-id",
 		"--name-only",
+		"--root",
 		"-r",
+		"-z",
 	}
 
 	if len(from) > 0 {
@@ -1588,15 +1590,21 @@ func GetFilesChanged(from, to string) ([]string, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, errors.New(tr.Tr.Get("failed to start `git diff-tree`: %v", err))
 	}
-	scanner := bufio.NewScanner(outp)
-	for scanner.Scan() {
-		files = append(files, strings.TrimSpace(scanner.Text()))
+	out, err := io.ReadAll(outp)
+	if err != nil {
+		return nil, errors.New(tr.Tr.Get("failed to read `git diff-tree` output: %v", err))
 	}
 	if err := cmd.Wait(); err != nil {
 		return nil, errors.New(tr.Tr.Get("`git diff-tree` failed: %v", err))
 	}
 
-	return files, err
+	for _, name := range bytes.Split(out, []byte{0}) {
+		if len(name) > 0 {
+			files = append(files, string(name))
+		}
+	}
+
+	return files, nil
 }
 
 // IsFileModified returns whether the filepath specified is modified according

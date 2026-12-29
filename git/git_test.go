@@ -741,6 +741,42 @@ func TestGetFilesChanges(t *testing.T) {
 
 }
 
+func TestGetFilesChangedRootAndSpecialPaths(t *testing.T) {
+	repo := test.NewRepo(t)
+	repo.Pushd()
+	defer func() {
+		repo.Popd()
+		repo.Cleanup()
+	}()
+
+	commits := repo.AddCommits([]*test.CommitInput{
+		{
+			Files: []*test.FileInput{
+				{Filename: "root.txt", Size: 20},
+			},
+		},
+		{
+			Files: []*test.FileInput{
+				{Filename: "file\"quote.txt", Size: 20},
+				{Filename: "tab\tname.txt", Size: 20},
+			},
+		},
+	})
+
+	changes, err := GetFilesChanged(commits[0].Sha, "")
+	assert.Nil(t, err)
+	assert.Equal(t, []string{"root.txt"}, changes)
+
+	expected := []string{"file\"quote.txt", "tab\tname.txt"}
+	changes, err = GetFilesChanged(commits[0].Sha, commits[1].Sha)
+	assert.Nil(t, err)
+	assert.Equal(t, expected, changes)
+
+	changes, err = GetFilesChanged(commits[1].Sha, "")
+	assert.Nil(t, err)
+	assert.Equal(t, expected, changes)
+}
+
 func TestValidateRemoteURL(t *testing.T) {
 	assert.Nil(t, ValidateRemoteURL("https://github.com/git-lfs/git-lfs"))
 	assert.Nil(t, ValidateRemoteURL("http://github.com/git-lfs/git-lfs"))
