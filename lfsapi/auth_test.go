@@ -56,6 +56,60 @@ func TestDualAccessModes(t *testing.T) {
 	assert.Equal(t, creds.BasicAccess, access)
 }
 
+func TestDoWithAuthUserAgent(t *testing.T) {
+	tests := []struct {
+		name     string
+		configUA string
+		envUA    string
+		expected string
+	}{
+		{
+			name:     "git config",
+			configUA: "custom-config-agent",
+			expected: "custom-config-agent",
+		},
+		{
+			name:     "environment overrides config",
+			configUA: "custom-config-agent",
+			envUA:    "custom-env-agent",
+			expected: "custom-env-agent",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := make(chan string, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				got <- req.Header.Get("User-Agent")
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+
+			lfsURL := srv.URL + "/repo/lfs"
+			gitEnv := map[string]string{
+				"lfs.url": lfsURL,
+			}
+			if len(test.configUA) > 0 {
+				gitEnv["http.useragent"] = test.configUA
+			}
+			osEnv := map[string]string{}
+			if len(test.envUA) > 0 {
+				osEnv["GIT_HTTP_USER_AGENT"] = test.envUA
+			}
+
+			c := NewClient(lfshttp.NewContext(git.NewReadOnlyConfig("", ""), osEnv, gitEnv))
+			req, err := http.NewRequest("POST", lfsURL+"/objects/batch", nil)
+			require.NoError(t, err)
+
+			res, err := c.DoWithAuth("", c.Endpoints.AccessFor(lfsURL), req)
+			require.NoError(t, err)
+			res.Body.Close()
+
+			assert.Equal(t, test.expected, <-got)
+		})
+	}
+}
+
 func TestDoWithAuthApprove(t *testing.T) {
 	var called uint32
 

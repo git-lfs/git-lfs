@@ -102,6 +102,12 @@ authorization via SSH before aborting. Default: 5.
 Given as a program and its arguments, this is invoked when
 authentication is needed against the LFS API. The contents of stdout are
 interpreted as the password.
+* `http.userAgent`, GIT_HTTP_USER_AGENT
++
+The User-Agent header value sent with HTTP requests to the LFS API and
+object transfers. The `GIT_HTTP_USER_AGENT` environment variable
+overrides the `http.userAgent` configuration option. Default: the Git LFS
+version string.
 * `lfs.cachecredentials`
 +
 Enables in-memory SSH and Git Credential caching for a single 'git lfs'

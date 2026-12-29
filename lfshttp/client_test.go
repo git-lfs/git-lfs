@@ -228,6 +228,57 @@ func TestNewClient(t *testing.T) {
 	assert.Equal(t, 154, c.ConcurrentTransfers)
 }
 
+func TestClientUserAgent(t *testing.T) {
+	tests := []struct {
+		name     string
+		gitEnv   map[string]string
+		osEnv    map[string]string
+		expected string
+	}{
+		{
+			name:     "default",
+			expected: UserAgent,
+		},
+		{
+			name:     "git config",
+			gitEnv:   map[string]string{"http.useragent": "custom-config-agent"},
+			expected: "custom-config-agent",
+		},
+		{
+			name:     "environment",
+			osEnv:    map[string]string{"GIT_HTTP_USER_AGENT": "custom-env-agent"},
+			expected: "custom-env-agent",
+		},
+		{
+			name:     "environment overrides config",
+			gitEnv:   map[string]string{"http.useragent": "custom-config-agent"},
+			osEnv:    map[string]string{"GIT_HTTP_USER_AGENT": "custom-env-agent"},
+			expected: "custom-env-agent",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := make(chan string, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got <- r.Header.Get("User-Agent")
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer srv.Close()
+
+			c := NewClient(NewContext(nil, test.osEnv, test.gitEnv))
+			req, err := http.NewRequest("GET", srv.URL, nil)
+			require.NoError(t, err)
+
+			res, err := c.Do(req)
+			require.NoError(t, err)
+			res.Body.Close()
+
+			assert.Equal(t, test.expected, <-got)
+		})
+	}
+}
+
 func TestNewClientWithGitSSLVerify(t *testing.T) {
 	c := NewClient(nil)
 	assert.False(t, c.SkipSSLVerify)
