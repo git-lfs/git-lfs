@@ -295,7 +295,9 @@ func (c *Client) SearchLocksVerifiable(limit int, cached bool) (ourLocks, theirL
 			}
 
 			for _, l := range list.Theirs {
-				c.cache.Add(l)
+				// Only cache our own locks: the local lock cache is used to
+				// decide whether lockable files may be written, so caching
+				// other users' locks would mark those files as ours.
 				theirLocks = append(theirLocks, l)
 				if limit > 0 && (len(ourLocks)+len(theirLocks)) >= limit {
 					return ourLocks, theirLocks, nil

@@ -184,9 +184,19 @@ func TestRefreshCache(t *testing.T) {
 		Lock{Path: "folder/test1.dat", Id: "101", Owner: &User{Name: "Fred"}, LockedAt: zeroTime},
 		Lock{Path: "folder/test2.dat", Id: "102", Owner: &User{Name: "Fred"}, LockedAt: zeroTime},
 		Lock{Path: "root.dat", Id: "103", Owner: &User{Name: "Fred"}, LockedAt: zeroTime},
-		Lock{Path: "other/test1.dat", Id: "199", Owner: &User{Name: "Charles"}, LockedAt: zeroTime},
-		Lock{Path: "folder/test3.dat", Id: "99", Owner: &User{Name: "Alice"}, LockedAt: zeroTime},
 	}, locks)
+
+	// Other users' locks must not be reported as our own, or the
+	// post-checkout and post-merge hooks make their files writable.
+	assert.False(t, client.IsFileLockedByCurrentCommitter("folder/test3.dat"))
+	assert.False(t, client.IsFileLockedByCurrentCommitter("other/test1.dat"))
+	assert.True(t, client.IsFileLockedByCurrentCommitter("folder/test1.dat"))
+
+	_, _, err = client.SearchLocksVerifiable(0, false)
+	assert.Nil(t, err)
+	_, theirLocks, err := client.SearchLocksVerifiable(0, true)
+	assert.Nil(t, err)
+	assert.Len(t, theirLocks, 2)
 }
 
 func TestSearchLocksVerifiableWithCache(t *testing.T) {
