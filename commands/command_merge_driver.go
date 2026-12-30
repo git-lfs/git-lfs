@@ -128,6 +128,10 @@ func mergeProcessInput(gf *lfs.GitFilter, filename string, fileSpecifiers map[st
 	}
 	defer fp.Close()
 	_, err = gf.Smudge(file, pointer, file.Name(), true, getTransferManifestOperationRemote("download", cfg.Remote()), cb)
+	if err != nil {
+		os.Remove(file.Name())
+		Exit(tr.Tr.Get("could not smudge content when merging: %s", err))
+	}
 }
 
 func init() {

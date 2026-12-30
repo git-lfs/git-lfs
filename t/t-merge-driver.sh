@@ -284,3 +284,41 @@ begin_test "merge-driver reports conflicts with non-pointer"
   diff -u actual.dat expected.dat
 )
 end_test
+
+begin_test "merge-driver reports failed download"
+(
+  set -e
+
+  reponame="merge-driver-failed-download"
+  git init --bare -b main "$reponame.git"
+  git init -b main "$reponame"
+  cd "$reponame"
+  git remote add origin "file://$TRASHDIR/$reponame.git"
+
+  git config merge.lfs.driver 'git lfs merge-driver --ancestor %O --current %A --other %B --marker-size %L --output %A'
+  git lfs track '*.dat'
+  seq 1 20 > a.dat
+  git add .gitattributes a.dat
+  git commit -m 'base'
+
+  git checkout -b other
+  sed -e 's/^3$/three/' a.dat > b.dat
+  mv b.dat a.dat
+  git commit -am 'other: line 3'
+
+  git checkout main
+  sed -e 's/^18$/eighteen/' a.dat > b.dat
+  mv b.dat a.dat
+  git commit -am 'main: line 18'
+
+  git push origin main other
+  cd ..
+  GIT_LFS_SKIP_SMUDGE=1 git clone "$reponame.git" "$reponame-clone"
+  cd "$reponame-clone"
+  git config merge.lfs.driver 'git lfs merge-driver --ancestor %O --current %A --other %B --marker-size %L --output %A'
+  git config lfs.url http://127.0.0.1:9/
+
+  git merge origin/other >merge.log 2>&1 && exit 1
+  grep -F "could not smudge content when merging" merge.log
+)
+end_test
