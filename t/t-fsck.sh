@@ -460,6 +460,87 @@ begin_test "fsck detects invalid objects except in excluded paths"
 )
 end_test
 
+begin_test "fsck --fetch downloads only missing objects in the requested range or index"
+(
+  set -e
+
+  reponame="fsck-fetch"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track "*.dat"
+  printf "old" >a.dat
+  git add .gitattributes a.dat
+  git commit -m "initial version"
+  printf "middle" >a.dat
+  git commit -am "intermediate version"
+  printf "new" >a.dat
+  printf "excluded" >b.dat
+  git add a.dat b.dat
+  git commit -m "latest version"
+  git push origin main
+
+  git config lfs.fetchexclude b.dat
+  rm -rf .git/lfs/objects
+  git lfs fsck HEAD^^..HEAD >test.log 2>&1 && exit 1
+  grep "objects: openError: a.dat" test.log
+  git lfs fsck --fetch --dry-run HEAD^^..HEAD >test.log 2>&1 && exit 1
+  grep "objects: openError: a.dat" test.log
+  git lfs fsck --fetch --pointers HEAD^^..HEAD
+  refute_local_object "$(calc_oid middle)"
+  refute_local_object "$(calc_oid new)"
+
+  git lfs fsck --fetch HEAD^^..HEAD >test.log 2>&1
+  grep "Git LFS fsck OK" test.log
+  assert_local_object "$(calc_oid middle)" 6
+  assert_local_object "$(calc_oid new)" 3
+  refute_local_object "$(calc_oid old)"
+  refute_local_object "$(calc_oid excluded)"
+
+  git reset --soft HEAD^
+  rm a.dat b.dat
+  GIT_LFS_SKIP_SMUDGE=1 git checkout -- a.dat b.dat
+  rm -rf .git/lfs/objects
+  git lfs fsck --fetch --objects HEAD
+  assert_local_object "$(calc_oid middle)" 6
+  refute_local_object "$(calc_oid new)"
+  git lfs fsck --fetch
+  assert_local_object "$(calc_oid new)" 3
+  refute_local_object "$(calc_oid excluded)"
+)
+end_test
+
+begin_test "fsck --fetch reports missing remote objects and does not replace corrupt local objects"
+(
+  set -e
+
+  reponame="fsck-fetch-errors"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track "*.dat"
+  printf "original" >a.dat
+  printf "remote" >c.dat
+  git add .gitattributes a.dat c.dat
+  git commit -m "add a.dat and c.dat"
+  git push origin main
+  printf "local" >b.dat
+  git add b.dat
+  git commit -m "add b.dat locally"
+
+  oid=$(calc_oid original)
+  printf "corrupt" >"$(local_object_path "$oid")"
+  rm "$(local_object_path "$(calc_oid local)")" "$(local_object_path "$(calc_oid remote)")"
+
+  git lfs fsck --fetch HEAD >test.log 2>&1 && exit 1
+  grep "objects: corruptObject: a.dat" test.log
+  grep "objects: openError: b.dat" test.log
+  [ "corrupt" = "$(cat ".git/lfs/bad/$oid")" ]
+  refute_local_object "$oid"
+  assert_local_object "$(calc_oid remote)" 6
+)
+end_test
+
 begin_test "fsck does not detect invalid objects with no LFS objects"
 (
   set -e
