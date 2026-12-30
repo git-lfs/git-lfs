@@ -239,7 +239,11 @@ func (a *SSHAdapter) doDownload(t *Transfer, workerNum int, f *os.File, cb Progr
 			io.CopyN(buffer, data, 1024)
 			io.Copy(io.Discard, data)
 		}
-		return errors.NewRetriableError(errors.New(tr.Tr.Get("got status %d when fetching OID %s: %s", status, t.Oid, buffer.String())))
+		err := errors.New(tr.Tr.Get("got status %d when fetching OID %s: %s", status, t.Oid, buffer.String()))
+		if status == 404 && !a.retryOnNotFound() {
+			return err
+		}
+		return errors.NewRetriableError(err)
 	}
 
 	var actualSize int64

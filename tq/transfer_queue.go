@@ -682,6 +682,9 @@ func (q *TransferQueue) enqueueAndCollectRetriesFor(batch batch) (batch, error) 
 					q.wait.Done()
 				}
 			} else if a == nil && manifest.standaloneTransferAgent == "" {
+				if q.direction == Download {
+					q.errorc <- errors.Errorf("[%v] Object %s not found on the server.", tr.Name, tr.Oid)
+				}
 				q.Skip(o.Size)
 				q.wait.Done()
 			} else {
