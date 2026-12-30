@@ -21,6 +21,7 @@ import (
 
 var (
 	fsckDryRun   bool
+	fsckFetch    bool
 	fsckObjects  bool
 	fsckPointers bool
 )
@@ -126,18 +127,29 @@ func fsckCommand(cmd *cobra.Command, args []string) {
 // doFsckObjects checks that the objects in the given ref are correct and exist.
 func doFsckObjects(include, exclude string, useIndex bool) []string {
 	var corruptOids []string
-	gitscanner := lfs.NewGitScanner(cfg, func(p *lfs.WrappedPointer, err error) {
-		if err == nil {
-			var pointerOk bool
-			pointerOk, err = fsckPointer(p.Name, p.Oid, p.Size)
-			if !pointerOk {
-				corruptOids = append(corruptOids, p.Oid)
-			}
-		}
-
+	check := func(p *lfs.WrappedPointer) {
+		ok, err := fsckPointer(p.Name, p.Oid, p.Size)
 		if err != nil {
 			Panic(err, tr.Tr.Get("Error checking Git LFS files"))
 		}
+		if !ok {
+			corruptOids = append(corruptOids, p.Oid)
+		}
+	}
+
+	var missing []*lfs.WrappedPointer
+	gitscanner := lfs.NewGitScanner(cfg, func(p *lfs.WrappedPointer, err error) {
+		if err != nil {
+			Panic(err, tr.Tr.Get("Error checking Git LFS files"))
+		}
+
+		if fsckFetch && !fsckDryRun && p.Size != 0 {
+			if _, err := os.Stat(cfg.Filesystem().ObjectPathname(p.Oid)); os.IsNotExist(err) {
+				missing = append(missing, p)
+				return
+			}
+		}
+		check(p)
 	})
 
 	// If 'lfs.fetchexclude' is set and 'git lfs fsck' is run after the
@@ -160,6 +172,14 @@ func doFsckObjects(include, exclude string, useIndex bool) []string {
 	if useIndex {
 		if err := gitscanner.ScanIndex("HEAD", "", nil); err != nil {
 			ExitWithError(err)
+		}
+	}
+
+	if len(missing) > 0 {
+		// Check every object after the batch, even if some downloads failed.
+		fetch(missing, nil)
+		for _, p := range missing {
+			check(p)
 		}
 	}
 
@@ -250,6 +270,7 @@ func fsckPointer(name, oid string, size int64) (bool, error) {
 func init() {
 	RegisterCommand("fsck", fsckCommand, func(cmd *cobra.Command) {
 		cmd.Flags().BoolVarP(&fsckDryRun, "dry-run", "d", false, "List corrupt objects without deleting them.")
+		cmd.Flags().BoolVar(&fsckFetch, "fetch", false, "Fetch missing objects before checking them.")
 		cmd.Flags().BoolVarP(&fsckObjects, "objects", "", false, "Fsck objects.")
 		cmd.Flags().BoolVarP(&fsckPointers, "pointers", "", false, "Fsck pointers.")
 	})

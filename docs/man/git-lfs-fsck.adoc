@@ -36,6 +36,11 @@ using wildcard matching as per gitignore(5).
 `--objects`::
   Check that each object in HEAD matches its expected hash
   and that each object exists on disk.
+`--fetch`::
+  Fetch missing objects from the default remote before checking them.
+  Only objects selected for checking are fetched. Corrupt local objects
+  are not replaced. This option has no effect with `--dry-run` or when
+  checking only pointers.
 `--pointers`::
   Check that each pointer is canonical and that each file
   which should be stored as a Git LFS file is so stored.
@@ -45,6 +50,6 @@ using wildcard matching as per gitignore(5).
 
 == SEE ALSO
 
-git-lfs-ls-files(1), git-lfs-status(1), gitignore(5).
+git-lfs-fetch(1), git-lfs-ls-files(1), git-lfs-status(1), gitignore(5).
 
 Part of the git-lfs(1) suite.
