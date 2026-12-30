@@ -28,19 +28,34 @@ const (
 	LogDiffDeletions = LogDiffDirection('-') // include '-' diffs
 )
 
-var (
-	// Arguments to append to a git log call which will limit the output to
-	// lfs changes and format the output suitable for parseLogOutput.. method(s)
-	logLfsSearchArgs = []string{
+// logLfsSearchArgs returns arguments to append to a git log call which will
+// limit the output to lfs changes and format the output suitable for
+// parseLogOutput.. method(s). They override the Git configuration that
+// changes diff output, so the log scanner always sees the format it expects.
+func logLfsSearchArgs() []string {
+	args := []string{
 		"--no-ext-diff",
 		"--no-textconv",
 		"--color=never",
+		"--text", // show pointer contents even for files Git treats as binary
+		"--root", // include root commits even when "log.showRoot" is false
+		// Force the diff header prefixes the log scanner expects, overriding
+		// "diff.noprefix", "diff.srcPrefix", "diff.dstPrefix" and
+		// "diff.mnemonicPrefix".
+		"--src-prefix=a/",
+		"--dst-prefix=b/",
 		"-G", "oid sha256:", // only diffs which include an lfs file SHA change
 		"-p",                             // include diff so we can read the SHA
 		"-U12",                           // Make sure diff context is always big enough to support 10 extension lines to get whole pointer
 		`--format=lfs-commit-sha: %H %P`, // just a predictable commit header we can detect
 	}
-)
+	// "diff.relative" was added in Git 2.28 along with "--no-relative";
+	// older versions do not have it and never produce relative diffs.
+	if git.IsGitVersionAtLeast("2.28.0") {
+		args = append(args, "--no-relative")
+	}
+	return args
+}
 
 type gitscannerResult struct {
 	Pointer *WrappedPointer
@@ -59,7 +74,7 @@ func scanUnpushed(cb GitScannerFoundPointer, remote string) error {
 	}
 
 	// Add standard search args to find lfs references
-	logArgs = append(logArgs, logLfsSearchArgs...)
+	logArgs = append(logArgs, logLfsSearchArgs()...)
 
 	cmd, err := git.Log(logArgs...)
 	if err != nil {
@@ -119,7 +134,7 @@ func scanStashed(cb GitScannerFoundPointer) error {
 
 	for _, logArgs := range stashMergeLogArgs {
 		// Add standard search args to find lfs references
-		logArgs = append(logArgs, logLfsSearchArgs...)
+		logArgs = append(logArgs, logLfsSearchArgs()...)
 
 		logArgs = append(logArgs, stashMergeShas...)
 
@@ -178,7 +193,7 @@ func logPreviousSHAs(cb GitScannerFoundPointer, ref string, filter *filepathfilt
 		fmt.Sprintf("--since=%v", git.FormatGitDate(since)),
 	}
 	// Add standard search args to find lfs references
-	logArgs = append(logArgs, logLfsSearchArgs...)
+	logArgs = append(logArgs, logLfsSearchArgs()...)
 	// ending at ref
 	logArgs = append(logArgs, ref)
 

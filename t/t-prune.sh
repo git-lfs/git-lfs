@@ -1532,3 +1532,138 @@ begin_test "prune doesn't hang on long lines in stash diff"
     git lfs prune
 )
 end_test
+
+begin_test "prune retains objects when diff output settings change"
+(
+  set -e
+
+  reponame="prune-diff-settings"
+  git init "$reponame"
+  cd "$reponame"
+
+  git lfs track "*.dat" 2>&1 | tee track.log
+  grep "Tracking \"\*.dat\"" track.log
+
+  git config lfs.fetchrecentrefsdays 0
+  git config lfs.fetchrecentcommitsdays 0
+  git config lfs.pruneoffsetdays 0
+
+  git add .gitattributes
+  git commit -m initial
+
+  # A stash with "diff.noprefix" used to lose the objects of all but one file,
+  # because the prefixes in the diff headers were missing.
+  content_stash_a="stashed content A"
+  content_stash_b="stashed content B"
+  oid_stash_a=$(calc_oid "$content_stash_a")
+  oid_stash_b=$(calc_oid "$content_stash_b")
+  printf '%s' "$content_stash_a" > stashed_a.dat
+  printf '%s' "$content_stash_b" > stashed_b.dat
+  git add stashed_a.dat stashed_b.dat
+  git stash
+
+  git config diff.noprefix true
+  git lfs prune
+  assert_local_object "$oid_stash_a" "${#content_stash_a}"
+  assert_local_object "$oid_stash_b" "${#content_stash_b}"
+  git stash drop
+  git config --unset diff.noprefix
+
+  # An old unpushed commit that changes two files used to lose both objects
+  # when "diff.srcPrefix" and "diff.dstPrefix" changed the diff headers.
+  content_old_a="old unpushed prefix A"
+  content_old_b="old unpushed prefix B"
+  content_new_a="new unpushed prefix A"
+  content_new_b="new unpushed prefix B"
+  oid_old_a=$(calc_oid "$content_old_a")
+  oid_old_b=$(calc_oid "$content_old_b")
+  echo "[
+  {
+    \"CommitDate\":\"$(get_date -40d)\",
+    \"Files\":[
+      {\"Filename\":\"prefix_a.dat\",\"Size\":${#content_old_a}, \"Data\":\"$content_old_a\"},
+      {\"Filename\":\"prefix_b.dat\",\"Size\":${#content_old_b}, \"Data\":\"$content_old_b\"}]
+  },
+  {
+    \"CommitDate\":\"$(get_date -0d)\",
+    \"Files\":[
+      {\"Filename\":\"prefix_a.dat\",\"Size\":${#content_new_a}, \"Data\":\"$content_new_a\"},
+      {\"Filename\":\"prefix_b.dat\",\"Size\":${#content_new_b}, \"Data\":\"$content_new_b\"}]
+  }
+  ]" | lfstest-testutils addcommits
+
+  git config diff.srcPrefix xx/
+  git config diff.dstPrefix yy/
+  git lfs prune
+  assert_local_object "$oid_old_a" "${#content_old_a}"
+  assert_local_object "$oid_old_b" "${#content_old_b}"
+  git config --unset diff.srcPrefix
+  git config --unset diff.dstPrefix
+
+  # An old unpushed commit whose changed files are outside the current
+  # directory used to lose them when "diff.relative" was enabled.
+  content_old_top="old unpushed relative top"
+  content_old_sub="old unpushed relative sub"
+  content_new_top="new unpushed relative top"
+  content_new_sub="new unpushed relative sub"
+  oid_old_top=$(calc_oid "$content_old_top")
+  oid_old_sub=$(calc_oid "$content_old_sub")
+  echo "[
+  {
+    \"CommitDate\":\"$(get_date -40d)\",
+    \"Files\":[
+      {\"Filename\":\"relative_top.dat\",\"Size\":${#content_old_top}, \"Data\":\"$content_old_top\"},
+      {\"Filename\":\"relative_sub/nested.dat\",\"Size\":${#content_old_sub}, \"Data\":\"$content_old_sub\"}]
+  },
+  {
+    \"CommitDate\":\"$(get_date -0d)\",
+    \"Files\":[
+      {\"Filename\":\"relative_top.dat\",\"Size\":${#content_new_top}, \"Data\":\"$content_new_top\"},
+      {\"Filename\":\"relative_sub/nested.dat\",\"Size\":${#content_new_sub}, \"Data\":\"$content_new_sub\"}]
+  }
+  ]" | lfstest-testutils addcommits
+
+  git config diff.relative true
+  (cd relative_sub && git lfs prune)
+  assert_local_object "$oid_old_top" "${#content_old_top}"
+  assert_local_object "$oid_old_sub" "${#content_old_sub}"
+  git config --unset diff.relative
+
+  # A stashed untracked file used to lose its object when "log.showRoot" was
+  # disabled, because the stash commit diffs were not shown at all.
+  content_untracked="stashed untracked content"
+  oid_untracked=$(calc_oid "$content_untracked")
+  printf '%s' "$content_untracked" > untracked.dat
+  git config log.showRoot false
+  git stash -u
+  git lfs prune
+  assert_local_object "$oid_untracked" "${#content_untracked}"
+  git stash drop
+  git config --unset log.showRoot
+
+  # An old unpushed commit used to lose its objects when a ".dat binary"
+  # attribute came after the LFS line in ".gitattributes", because the
+  # pointers were shown as binary files in the diff.
+  content_binary="content shown as binary"
+  content_binary_new="content shown as binary new"
+  oid_binary=$(calc_oid "$content_binary")
+  echo '*.dat binary' >> .gitattributes
+  git add .gitattributes
+  git commit -m "Mark .dat files as binary"
+  echo "[
+  {
+    \"CommitDate\":\"$(get_date -40d)\",
+    \"Files\":[
+      {\"Filename\":\"binary.dat\",\"Size\":${#content_binary}, \"Data\":\"$content_binary\"}]
+  },
+  {
+    \"CommitDate\":\"$(get_date -0d)\",
+    \"Files\":[
+      {\"Filename\":\"binary.dat\",\"Size\":${#content_binary_new}, \"Data\":\"$content_binary_new\"}]
+  }
+  ]" | lfstest-testutils addcommits
+
+  git lfs prune
+  assert_local_object "$oid_binary" "${#content_binary}"
+)
+end_test
