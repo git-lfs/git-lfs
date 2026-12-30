@@ -160,6 +160,9 @@ func getHookInstallSteps() string {
 	if err != nil {
 		ExitWithError(err)
 	}
+	if hookDir == "" {
+		return ""
+	}
 	hooks := lfs.LoadHooks(hookDir, cfg)
 	hookDir = filepath.ToSlash(hookDir)
 	workingDir := filepath.ToSlash(fmt.Sprintf("%s%c", cfg.LocalWorkingDir(), os.PathSeparator))
@@ -177,6 +180,9 @@ func installHooks(force bool) error {
 	hookDir, err := cfg.HookDir()
 	if err != nil {
 		return err
+	}
+	if hookDir == "" {
+		return nil
 	}
 	hooks := lfs.LoadHooks(hookDir, cfg)
 	for _, h := range hooks {
@@ -197,6 +203,9 @@ func uninstallHooks() error {
 	hookDir, err := cfg.HookDir()
 	if err != nil {
 		return err
+	}
+	if hookDir == "" {
+		return nil
 	}
 	hooks := lfs.LoadHooks(hookDir, cfg)
 	for _, h := range hooks {

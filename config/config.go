@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -348,11 +349,15 @@ func (c *Configuration) ForceProgress() bool {
 
 // HookDir returns the location of the hooks owned by this repository. If the
 // core.hooksPath configuration variable is supported, we prefer that and expand
-// paths appropriately.
+// paths appropriately. When core.hooksPath points to a null device, an empty
+// string is returned to indicate that hooks should not be installed.
 func (c *Configuration) HookDir() (string, error) {
 	if git.IsGitVersionAtLeast("2.9.0") {
 		hp, ok := c.Git.Get("core.hooksPath")
 		if ok {
+			if isNullHookPath(hp) {
+				return "", nil
+			}
 			path, err := tools.ExpandPath(hp, false)
 			if err != nil {
 				return "", err
@@ -364,6 +369,21 @@ func (c *Configuration) HookDir() (string, error) {
 		}
 	}
 	return filepath.Join(c.LocalGitStorageDir(), "hooks"), nil
+}
+
+// isNullHookPath reports whether a core.hooksPath value refers to a null
+// device. On Windows, filepath.IsAbs("/dev/null") is false, so without this
+// check the path is resolved relative to the working directory and a literal
+// "dev/null" directory of hook files is created.
+func isNullHookPath(path string) bool {
+	normalized := strings.TrimRight(strings.ReplaceAll(strings.TrimSpace(path), "\\", "/"), "/")
+	if strings.EqualFold(normalized, "/dev/null") {
+		return true
+	}
+	if runtime.GOOS == "windows" && strings.EqualFold(normalized, "NUL") {
+		return true
+	}
+	return false
 }
 
 func (c *Configuration) InRepo() bool {
