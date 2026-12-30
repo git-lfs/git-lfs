@@ -380,3 +380,23 @@ func TestRemoteNameWithDotDefault(t *testing.T) {
 
 	assert.Equal(t, "name.with.dot", cfg.Remote())
 }
+
+func TestIsNullHookPath(t *testing.T) {
+	assert.True(t, isNullHookPath("/dev/null"))
+	assert.True(t, isNullHookPath(" /dev/null/ "))
+	assert.True(t, isNullHookPath("\\dev\\null"))
+	assert.False(t, isNullHookPath("/dev/null/hooks"))
+	assert.False(t, isNullHookPath(""))
+	assert.False(t, isNullHookPath("hooks"))
+}
+
+func TestHookDirNullHooksPath(t *testing.T) {
+	cfg := NewFrom(Values{
+		Git: map[string][]string{
+			"core.hookspath": []string{"/dev/null"},
+		},
+	})
+	dir, err := cfg.HookDir()
+	assert.NoError(t, err)
+	assert.Equal(t, "", dir)
+}
