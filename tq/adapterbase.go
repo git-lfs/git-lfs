@@ -67,6 +67,16 @@ func newAdapterBase(f *fs.Filesystem, name string, dir Direction, ti transferImp
 	}
 }
 
+func (a *adapterBase) retryOnNotFound() bool {
+	if a.apiClient == nil {
+		return true
+	}
+	if git := a.apiClient.GitEnv(); git != nil {
+		return git.Bool("lfs.transfer.retryonnotfound", true)
+	}
+	return true
+}
+
 func (a *adapterBase) Name() string {
 	return a.name
 }

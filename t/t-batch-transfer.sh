@@ -409,3 +409,46 @@ begin_test "batch transfers with ssh endpoint and multiple branches (git-lfs-tra
   git lfs fsck
 )
 end_test
+
+begin_test "batch transfers with ssh endpoint and missing object (git-lfs-transfer)"
+(
+  set -e
+
+  setup_pure_ssh
+
+  reponame="batch-ssh-transfer-missing"
+  setup_remote_repo "$reponame"
+  clone_repo "$reponame" "$reponame"
+
+  git lfs track "*.dat"
+
+  contents1="present"
+  contents2="missing"
+  oid1="$(calc_oid "$contents1")"
+  oid2="$(calc_oid "$contents2")"
+  printf "%s" "$contents1" >present.dat
+  printf "%s" "$contents2" >missing.dat
+  git add .gitattributes present.dat missing.dat
+  git commit -m "initial commit"
+
+  sshurl=$(ssh_remote "$reponame")
+  git config lfs.url "$sshurl"
+  git config --global lfs.ssh.autoMultiplex true
+
+  git push origin main
+  assert_remote_object "$reponame" "$oid1" "${#contents1}"
+  assert_remote_object "$reponame" "$oid2" "${#contents2}"
+
+  rm -rf .git/lfs/objects
+  delete_server_object "$reponame" "$oid2"
+  refute_server_object "$reponame" "$oid2"
+
+  set +e
+  git lfs fetch origin main
+  fetch_exit=$?
+  set -e
+  [ "$fetch_exit" != "0" ]
+  assert_local_object "$oid1" "${#contents1}"
+  refute_local_object "$oid2"
+)
+end_test

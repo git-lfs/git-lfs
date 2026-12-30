@@ -197,6 +197,10 @@ func (a *basicDownloadAdapter) download(context *basicDownloadAdapterWorkerConte
 			}
 		}
 
+		if res.StatusCode == 404 && !a.retryOnNotFound() {
+			return err
+		}
+
 		return errors.NewRetriableError(err)
 	}
 

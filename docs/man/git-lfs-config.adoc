@@ -245,6 +245,10 @@ the full requested duration.
 +
 Must be an integer which is at least one. If the value is not an integer,
 is less than one, or is not given, a value of 300 will be used instead.
+* `lfs.transfer.retryOnNotFound`
++
+If set to false, Git LFS will not retry an individual object download
+when the server responds with a 404 status code. Defaults to `true`.
 * `lfs.transfer.maxverifies`
 +
 Specifies how many verification requests LFS will attempt per OID before
