@@ -135,6 +135,44 @@ begin_test "merge-driver uses Git merge by default"
 )
 end_test
 
+begin_test "merge-driver truncates output when merged pointer is shorter"
+(
+  set -e
+
+  reponame="merge-driver-truncate-output"
+  git init "$reponame"
+  cd "$reponame"
+
+  git config merge.lfs.driver 'git lfs merge-driver --ancestor %O --current %A --other %B --marker-size %L --output %A'
+  git lfs track '*.dat'
+
+  seq 1 5000 > a.dat
+  git add .gitattributes a.dat
+  git commit -m 'Initial import'
+
+  git checkout -b other
+  seq 1 20 > a.dat
+  git commit -am 'Shorten'
+
+  git checkout --force main
+  sed -e 's/^1$/one/' a.dat > b.dat
+  mv b.dat a.dat
+  git commit -am 'Change first line'
+
+  git merge other
+
+  (
+    echo one
+    seq 2 20
+  ) > expected.dat
+  diff -u a.dat expected.dat
+  result=$(calc_oid_file expected.dat)
+  size=$(wc -c < expected.dat | tr -d '[:space:]')
+  assert_pointer "main" "a.dat" "$result" "$size"
+  assert_local_object "$result" "$size"
+)
+end_test
+
 begin_test "merge-driver uses Git merge when explicit"
 (
   set -e
