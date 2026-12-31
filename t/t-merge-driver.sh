@@ -290,10 +290,10 @@ begin_test "merge-driver reports failed download"
   set -e
 
   reponame="merge-driver-failed-download"
-  git init --bare -b main "$reponame.git"
-  git init -b main "$reponame"
+  git init --bare "$reponame.git"
+  git init "$reponame"
   cd "$reponame"
-  git remote add origin "file://$TRASHDIR/$reponame.git"
+  git remote add origin "file://$(urlify "$TRASHDIR/$reponame.git")"
 
   git config merge.lfs.driver 'git lfs merge-driver --ancestor %O --current %A --other %B --marker-size %L --output %A'
   git lfs track '*.dat'
