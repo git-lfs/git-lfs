@@ -1532,3 +1532,199 @@ begin_test "prune doesn't hang on long lines in stash diff"
     git lfs prune
 )
 end_test
+
+begin_test "prune keeps autostashed changes during rebase"
+(
+  set -e
+
+  # Only test with Git version 2.6.0 as it introduced "git rebase --autostash".
+  ensure_git_version_isnt "$VERSION_LOWER" "2.6.0"
+
+  reponame="prune_autostash_rebase"
+  setup_remote_repo "remote_$reponame"
+
+  clone_repo "remote_$reponame" "clone_$reponame"
+
+  git lfs track "*.dat" 2>&1 | tee track.log
+  grep "Tracking \"\*.dat\"" track.log
+
+  # generate content we'll use
+  content_oldandpushed="To delete: pushed and too old"
+  oid_oldandpushed=$(calc_oid "$content_oldandpushed")
+  content_unreferenced="To delete: unreferenced"
+  oid_unreferenced=$(calc_oid "$content_unreferenced")
+  content_retain="Retained content"
+  oid_retain=$(calc_oid "$content_retain")
+  content_stashed="This data will be autostashed and should not be deleted"
+  oid_stashed=$(calc_oid "$content_stashed")
+  content_stashedandexcluded="This data will be autostashed and should not be deleted despite being excluded"
+  oid_stashedandexcluded=$(calc_oid "$content_stashedandexcluded")
+  content_indexstashed="This data will be autostashed from the index and should not be deleted"
+  oid_indexstashed=$(calc_oid "$content_indexstashed")
+
+  echo "[
+  {
+    \"CommitDate\":\"$(get_date -20d)\",
+    \"Files\":[
+      {\"Filename\":\"old.dat\",\"Size\":${#content_oldandpushed}, \"Data\":\"$content_oldandpushed\"}]
+  },
+  {
+    \"CommitDate\":\"$(get_date -7d)\",
+    \"Files\":[
+      {\"Filename\":\"old.dat\",\"Size\":${#content_retain}, \"Data\":\"$content_retain\"}]
+  },
+  {
+    \"CommitDate\":\"$(get_date -4d)\",
+    \"NewBranch\":\"branch_to_delete\",
+    \"Files\":[
+      {\"Filename\":\"unreferenced.dat\",\"Size\":${#content_unreferenced}, \"Data\":\"$content_unreferenced\"}]
+  },
+  {
+    \"CommitDate\":\"$(get_date -1d)\",
+    \"ParentBranches\":[\"main\"],
+    \"Files\":[
+      {\"Filename\":\"stashedfile.dat\",\"Size\":${#content_retain}, \"Data\":\"$content_retain\"},
+      {\"Filename\":\"foo/stashedfile.dat\",\"Size\":${#content_retain}, \"Data\":\"$content_retain\"}]
+  }
+  ]" | lfstest-testutils addcommits
+
+  git push origin main
+
+  # Make the objects on the deleted branch unreachable.
+  git branch -D branch_to_delete
+
+  assert_local_object "$oid_oldandpushed" "${#content_oldandpushed}"
+  assert_local_object "$oid_unreferenced" "${#content_unreferenced}"
+
+  # Create a conflict in a non-LFS file so the rebase stops before it can
+  # apply its autostash.
+  git checkout -b topic
+  printf 'topic\n' > conflict.txt
+  git add conflict.txt
+  git commit -m 'Add topic conflict'
+
+  git checkout main
+  printf 'main\n' > conflict.txt
+  git add conflict.txt
+  git commit -m 'Add main conflict'
+
+  git checkout topic
+
+  # Modify an LFS file in the index and in the working copy, and another one
+  # in an excluded path, so the autostash references all of them.
+  printf '%s' "$content_indexstashed" > stashedfile.dat
+  git add stashedfile.dat
+  printf '%s' "$content_stashed" > stashedfile.dat
+  printf '%s' "$content_stashedandexcluded" > foo/stashedfile.dat
+
+  git rebase --autostash main && exit 1
+
+  [ -f .git/rebase-merge/autostash ]
+  if git rev-parse --verify -q refs/stash >/dev/null 2>&1; then
+    echo >&2 "fatal: expected no refs/stash while the rebase is stopped ..."
+    exit 1
+  fi
+
+  assert_local_object "$oid_stashed" "${#content_stashed}"
+  assert_local_object "$oid_stashedandexcluded" "${#content_stashedandexcluded}"
+  assert_local_object "$oid_indexstashed" "${#content_indexstashed}"
+
+  # We need to prevent MSYS from rewriting /foo into a Windows path.
+  MSYS_NO_PATHCONV=1 git config "lfs.fetchexclude" "/foo"
+
+  git lfs prune
+
+  refute_local_object "$oid_oldandpushed" "${#content_oldandpushed}"
+  refute_local_object "$oid_unreferenced" "${#content_unreferenced}"
+  assert_local_object "$oid_retain" "${#content_retain}"
+  assert_local_object "$oid_stashed" "${#content_stashed}"
+  assert_local_object "$oid_stashedandexcluded" "${#content_stashedandexcluded}"
+  assert_local_object "$oid_indexstashed" "${#content_indexstashed}"
+
+  # The changes must still be there when the rebase is aborted. Clear the
+  # exclusion first so the smudge filter restores that path's contents too.
+  git config --unset lfs.fetchexclude
+  git rebase --abort
+  [ "$(cat stashedfile.dat)" = "$content_stashed" ]
+  [ "$(cat foo/stashedfile.dat)" = "$content_stashedandexcluded" ]
+)
+end_test
+
+begin_test "prune keeps autostashed changes in linked worktree"
+(
+  set -e
+
+  # Only test with Git version 2.6.0 as it introduced "git rebase --autostash".
+  ensure_git_version_isnt "$VERSION_LOWER" "2.6.0"
+
+  reponame="prune_autostash_worktree"
+  setup_remote_repo "remote_$reponame"
+
+  clone_repo "remote_$reponame" "clone_$reponame"
+
+  git lfs track "*.dat" 2>&1 | tee track.log
+  grep "Tracking \"\*.dat\"" track.log
+
+  content_retain="Retained content"
+  oid_retain=$(calc_oid "$content_retain")
+  content_committed="Committed content to be replaced"
+  content_stashed="This data will be autostashed in a worktree and should not be deleted"
+  oid_stashed=$(calc_oid "$content_stashed")
+
+  echo "[
+  {
+    \"CommitDate\":\"$(get_date -7d)\",
+    \"Files\":[
+      {\"Filename\":\"retained.dat\",\"Size\":${#content_retain}, \"Data\":\"$content_retain\"},
+      {\"Filename\":\"stashedfile.dat\",\"Size\":${#content_committed}, \"Data\":\"$content_committed\"}]
+  }
+  ]" | lfstest-testutils addcommits
+
+  # Commit the attributes first so the linked worktree tracks LFS files too.
+  git add .gitattributes
+  git commit -m 'Track LFS files'
+
+  git push origin main
+
+  # Create a conflict in a non-LFS file so the rebase stops before it can
+  # apply its autostash.
+  git checkout -b topic
+  printf 'topic\n' > conflict.txt
+  git add conflict.txt
+  git commit -m 'Add topic conflict'
+
+  git checkout main
+  printf 'main\n' > conflict.txt
+  git add conflict.txt
+  git commit -m 'Add main conflict'
+
+  # Leave "main" checked out in the original clone and continue on "topic"
+  # in a linked worktree, whose Git directory lives under "worktrees".
+  git worktree add "../wt_$reponame" topic
+  cd "../wt_$reponame"
+
+  printf '%s' "$content_stashed" > stashedfile.dat
+
+  git rebase --autostash main && exit 1
+
+  [ -f "../clone_$reponame/.git/worktrees/wt_$reponame/rebase-merge/autostash" ]
+  if git rev-parse --verify -q refs/stash >/dev/null 2>&1; then
+    echo >&2 "fatal: expected no refs/stash while the rebase is stopped ..."
+    exit 1
+  fi
+
+  assert_local_object "$oid_stashed" "${#content_stashed}"
+
+  # Prune from the main checkout, which has "main" checked out.
+  cd "../clone_$reponame"
+  git lfs prune
+
+  assert_local_object "$oid_retain" "${#content_retain}"
+  assert_local_object "$oid_stashed" "${#content_stashed}"
+
+  # The changes must still be there when the rebase is aborted.
+  cd "../wt_$reponame"
+  git rebase --abort
+  [ "$(cat stashedfile.dat)" = "$content_stashed" ]
+)
+end_test

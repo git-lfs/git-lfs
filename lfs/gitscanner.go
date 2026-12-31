@@ -250,7 +250,9 @@ func (s *GitScanner) ScanUnpushed(remote string, cb GitScannerFoundPointer) erro
 	return err
 }
 
-// ScanStashed scans for all LFS pointers referenced solely by a stash
+// ScanStashed scans for all LFS pointers referenced solely by a stash,
+// including the temporary stash which "git rebase --autostash", "git merge
+// --autostash", and "git pull --autostash" keep while they are in progress.
 func (s *GitScanner) ScanStashed(cb GitScannerFoundPointer) error {
 	callback, err := firstGitScannerCallback(cb, s.foundPointer)
 	if err != nil {
@@ -259,6 +261,9 @@ func (s *GitScanner) ScanStashed(cb GitScannerFoundPointer) error {
 
 	start := time.Now()
 	err = scanStashed(callback)
+	if err == nil {
+		err = scanAutostash(callback, s.cfg.LocalGitStorageDir())
+	}
 	tracerx.PerformanceSince("ScanStashed", start)
 
 	return err
