@@ -919,7 +919,7 @@ begin_test "migrate info (--everything with --include-ref)"
     exit 1
   fi
 
-  grep -q "Cannot use --everything with --include-ref or --exclude-ref" \
+  grep -q "Cannot use --everything with --include-ref" \
     migrate.log
 )
 end_test
@@ -933,13 +933,10 @@ begin_test "migrate info (--everything with --exclude-ref)"
   git lfs migrate info --everything --exclude-ref=refs/heads/main 2>&1 | \
     tee migrate.log
 
-  if [ "${PIPESTATUS[0]}" -eq 1 ]; then
-    echo >&2 "fatal: expected 'git lfs migrate ...' to fail, didn't ..."
-    exit 1
-  fi
-
-  grep -q "Cannot use --everything with --include-ref or --exclude-ref" \
-    migrate.log
+  grep -q "Examining commits: 100% (1/1), done\." migrate.log
+  grep -q "^\*\.md[[:space:]]*30 B[[:space:]]*1/1 file" migrate.log
+  grep -q "^\*\.txt[[:space:]]*120 B[[:space:]]*1/1 file" migrate.log
+  ! grep -q "140 B" migrate.log
 )
 end_test
 
