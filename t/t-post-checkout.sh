@@ -249,3 +249,25 @@ begin_test "post-checkout with an invalid attribute pattern"
   [ 0 -eq "$(grep -c "panic:" post-checkout.log)" ]
 )
 end_test
+
+begin_test "post-checkout with a sparse directory named .gitattributes"
+(
+  set -e
+  ensure_git_version_isnt "$VERSION_LOWER" "2.35.0"
+
+  mkdir post-checkout-sparse-attributes
+  cd post-checkout-sparse-attributes
+  git init
+  mkdir .gitattributes in
+  touch .gitattributes/file in/a.dat
+  git add -f .
+  git write-tree
+  git sparse-checkout set --cone --sparse-index in
+  echo "/.gitattributes" >.git/info/exclude
+  echo "*.dat lockable" >.gitattributes
+
+  git lfs post-checkout 0000000000000000000000000000000000000000 \
+    0000000000000000000000000000000000000000 0
+  refute_file_writeable in/a.dat
+)
+end_test

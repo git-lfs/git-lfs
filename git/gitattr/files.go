@@ -243,7 +243,11 @@ func findAttributeFiles(workingDir, gitDir string) []attrFile {
 		paths = append(paths, attrFile{path: repoAttributes, readMacros: true})
 	}
 
-	lsFiles, err := git.NewLsFiles(workingDir, true, true)
+	// Only populate the LsFiles maps with potential attributes files.
+	// Include sparse directory entries, whose trailing slash is also
+	// stripped by path.Base when building FilesByName.
+	const pattern = ":(glob)**/.gitattributes"
+	lsFiles, err := git.NewLsFilesWithPathspecs(workingDir, true, true, pattern, pattern+"/")
 	if err != nil {
 		tracerx.Printf("Error finding .gitattributes: %v", err)
 		return paths

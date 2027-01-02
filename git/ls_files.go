@@ -22,7 +22,12 @@ type LsFiles struct {
 }
 
 func NewLsFiles(workingDir string, standardExclude bool, untracked bool) (*LsFiles, error) {
+	return NewLsFilesWithPathspecs(workingDir, standardExclude, untracked)
+}
 
+// NewLsFilesWithPathspecs limits the listing to paths matching the given
+// Git pathspecs. Without pathspecs it lists all files.
+func NewLsFilesWithPathspecs(workingDir string, standardExclude, untracked bool, pathspecs ...string) (*LsFiles, error) {
 	args := []string{
 		"ls-files",
 		"-z", // Use a NUL separator. This also disables the escaping of special characters.
@@ -38,6 +43,13 @@ func NewLsFiles(workingDir string, standardExclude bool, untracked bool) (*LsFil
 	}
 	if untracked {
 		args = append(args, "--others")
+	}
+	if len(pathspecs) > 0 {
+		// An inherited GIT_LITERAL_PATHSPECS would make Git look for a
+		// file named after our pathspec, including any pathspec magic.
+		args = append([]string{"--no-literal-pathspecs"}, args...)
+		args = append(args, "--")
+		args = append(args, pathspecs...)
 	}
 	cmd, err := gitNoLFS(args...)
 	if err != nil {
