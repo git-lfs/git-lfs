@@ -75,6 +75,38 @@ begin_test "post-commit (locked file outside of LFS)"
 )
 end_test
 
+begin_test "post-commit finds tracked and untracked attributes with literal pathspecs"
+(
+  set -e
+
+  mkdir post-commit-attributes
+  cd post-commit-attributes
+  git init
+  git lfs install --local
+  echo "*.root lockable" >.gitattributes
+  echo "*/**/.gitattributes" >.gitignore
+  echo "!local/nested/.gitattributes" >>.gitignore
+  mkdir -p tracked local/nested ignored
+  echo "*.dat lockable" >tracked/.gitattributes
+  git add .gitattributes .gitignore
+  git add -f tracked/.gitattributes
+  git commit -m "Add attributes"
+
+  echo "*.dat lockable" >local/nested/.gitattributes
+  echo "*.dat lockable" >ignored/.gitattributes
+  echo "*.other lockable" >prefix.gitattributes
+  touch a.root tracked/a.dat local/nested/a.dat ignored/a.dat a.other
+  git add a.root tracked/a.dat local/nested/a.dat ignored/a.dat a.other
+  GIT_LITERAL_PATHSPECS=1 git commit -m "Add files"
+
+  refute_file_writeable a.root
+  refute_file_writeable tracked/a.dat
+  refute_file_writeable local/nested/a.dat
+  assert_file_writeable ignored/a.dat
+  assert_file_writeable a.other
+)
+end_test
+
 begin_test "post-commit does not enter submodules"
 (
   set -e
