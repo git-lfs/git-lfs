@@ -197,17 +197,11 @@ func includeExcludeRefs(l *tasklog.Logger, args []string) (include, exclude []st
 		}
 	}
 
-	if hardcore {
-		if migrateEverything {
-			return nil, nil, errors.New(tr.Tr.Get("Cannot use --everything with --include-ref or --exclude-ref"))
-		}
+	if migrateEverything && len(migrateIncludeRefs) > 0 {
+		return nil, nil, errors.New(tr.Tr.Get("Cannot use --everything with --include-ref"))
+	}
 
-		// If either --include-ref=<ref> or --exclude-ref=<ref> were
-		// given, append those to the include and excluded reference
-		// set, respectively.
-		include = append(include, migrateIncludeRefs...)
-		exclude = append(exclude, migrateExcludeRefs...)
-	} else if migrateEverything {
+	if migrateEverything {
 		refs, err := git.AllRefsIn("")
 		if err != nil {
 			return nil, nil, err
@@ -226,6 +220,14 @@ func includeExcludeRefs(l *tasklog.Logger, args []string) (include, exclude []st
 				include = append(include, ref.Refspec())
 			}
 		}
+
+		exclude = append(exclude, migrateExcludeRefs...)
+	} else if hardcore {
+		// If either --include-ref=<ref> or --exclude-ref=<ref> were
+		// given, append those to the include and excluded reference
+		// set, respectively.
+		include = append(include, migrateIncludeRefs...)
+		exclude = append(exclude, migrateExcludeRefs...)
 	} else {
 		bare, err := git.IsBare()
 		if err != nil {

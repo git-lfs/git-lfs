@@ -822,7 +822,7 @@ begin_test "migrate import (--everything with --include-ref)"
   setup_multiple_local_branches
 
   [ "$(git lfs migrate import --everything --include-ref=refs/heads/main 2>&1)" = \
-    "Cannot use --everything with --include-ref or --exclude-ref" ]
+    "Cannot use --everything with --include-ref" ]
 )
 end_test
 
@@ -832,8 +832,60 @@ begin_test "migrate import (--everything with --exclude-ref)"
 
   setup_multiple_local_branches
 
-  [ "$(git lfs migrate import --everything --exclude-ref=refs/heads/main 2>&1)" = \
-    "Cannot use --everything with --include-ref or --exclude-ref" ]
+  original_main="$(git rev-parse refs/heads/main)"
+  md_main_oid="$(calc_oid "$(git cat-file -p "refs/heads/main:a.md")")"
+  md_feature_oid="$(calc_oid "$(git cat-file -p "refs/heads/my-feature:a.md")")"
+  txt_feature_oid="$(calc_oid "$(git cat-file -p "refs/heads/my-feature:a.txt")")"
+
+  git lfs migrate import --everything --exclude-ref=refs/heads/main --include="*.md" --yes
+
+  [ "$(git rev-parse refs/heads/main)" = "$original_main" ]
+  refute_local_object "$md_main_oid" "140"
+  assert_pointer "refs/heads/my-feature" "a.md" "$md_feature_oid" "30"
+  assert_local_object "$md_feature_oid" "30"
+  refute_local_object "$txt_feature_oid" "120"
+
+  feature_attrs="$(git cat-file -p "refs/heads/my-feature:.gitattributes")"
+  echo "$feature_attrs" | grep -q "^\*\.md filter=lfs diff=lfs merge=lfs -text$"
+  ! git cat-file -e "refs/heads/main:.gitattributes" 2>/dev/null
+)
+end_test
+
+begin_test "migrate import (--everything with --exclude-ref preserves clean root)"
+(
+  set -e
+
+  reponame="migrate-import-everything-exclude-clean-root"
+  remove_and_create_local_repo "$reponame"
+
+  echo "clean root" >README.md
+  git add README.md
+  git commit -m "clean root"
+  clean_root="$(git rev-parse HEAD)"
+  git branch unaffected
+
+  lfstest-genrandom --base64 128 >asset.bin
+  git add asset.bin
+  git commit -m "add asset.bin"
+  asset_oid="$(calc_oid "$(git cat-file -p "HEAD:asset.bin")")"
+  git branch feature
+  git tag with-asset
+
+  echo "follow-up" >notes.txt
+  git add notes.txt
+  git commit -m "add notes.txt"
+
+  git lfs migrate import --everything --exclude-ref="$clean_root" --include="*.bin" --yes
+
+  [ "$(git rev-parse refs/heads/unaffected)" = "$clean_root" ]
+  git merge-base --is-ancestor "$clean_root" refs/heads/main
+  ! git cat-file -e "$clean_root:.gitattributes" 2>/dev/null
+
+  for ref in refs/heads/main refs/heads/feature refs/tags/with-asset; do
+    assert_pointer "$ref" "asset.bin" "$asset_oid" "128"
+    git cat-file -p "$ref:.gitattributes" | grep -q "^\*\.bin filter=lfs diff=lfs merge=lfs -text$"
+  done
+  assert_local_object "$asset_oid" "128"
 )
 end_test
 

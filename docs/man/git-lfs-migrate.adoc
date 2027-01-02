@@ -379,7 +379,10 @@ commits F, E, D, C, and B, but exclude commit A:
 
 The presence of flag `--everything` indicates that all commits reachable
 from all local and remote references should be migrated (but note that
-the remote refs themselves will not be updated).
+the remote refs themselves will not be updated). One or more
+`--exclude-ref` options may be combined with `--everything` to exclude
+commits reachable from those references; `--include-ref` cannot be
+combined with `--everything`.
 
 == EXAMPLES
 
